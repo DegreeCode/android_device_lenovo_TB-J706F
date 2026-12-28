@@ -61,6 +61,7 @@ class LayoutTest(unittest.TestCase):
     def test_avb_ownership(self):
         board = fields("BoardConfig.mk")
         self.assertEqual(board["BOARD_AVB_ENABLE"], "true")
+        self.assertEqual(board["BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX"], "1691193600")
         self.assertEqual(board["BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX_LOCATION"], "2")
         chained = LOGICAL - {"vendor"}
         self.assertCountEqual(board["BOARD_AVB_VBMETA_SYSTEM"].split(), chained)

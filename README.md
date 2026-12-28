@@ -6,6 +6,10 @@ codename `J706F`.
 **Development only. Do not flash.** Android 17 boot, encryption, recovery
 safeguards and full product compatibility still need device validation.
 
+Development builds pin the `vbmeta_system` rollback index to S630601 ROW
+(`1691193600`). This index cannot distinguish older builds with the same
+value. It does not reset device counters or guarantee stock boot after relocking.
+
 ## Kernel inputs
 
 Use the paired revisions from
