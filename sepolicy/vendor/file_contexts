@@ -1,2 +1,3 @@
 # SPDX-License-Identifier: Apache-2.0
 /vendor/etc/fstab\.(qcom|default)    u:object_r:vendor_configs_file:s0
+/(vendor|system/vendor)/lib/modules/wlan\.ko    u:object_r:vendor_j706f_wlan_module:s0

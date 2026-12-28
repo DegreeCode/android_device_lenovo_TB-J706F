@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- Target for the rebuilt vendor. The board and services supply HAL fragments. -->
+<!-- Target-level 7 uses framework FCM 7. Level T and newer infer the kernel
+     FCM level from target-level, so no explicit kernel target-level belongs
+     here. Board DEVICE_MANIFEST_FILE entries are merged with this manifest;
+     package vintf_fragments supply the remaining service HAL declarations. -->
 <manifest version="1.0" type="device" target-level="7"/>

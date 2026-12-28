@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# libwifi-hal uses finit_module() on one signed driver. Keep this access
+# separate from all other files and modules in the vendor partition.
+type vendor_j706f_wlan_module, vendor_file_type, file_type;
+allow hal_wifi_default vendor_j706f_wlan_module:file { getattr open read };
+allow hal_wifi_default vendor_j706f_wlan_module:system module_load;

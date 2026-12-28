@@ -11,6 +11,12 @@ DEVICE = Path(__file__).resolve().parents[1]
 
 
 class RomProfile(unittest.TestCase):
+    def test_non_gki_defaults(self):
+        board = (DEVICE / "configs/kernel/BoardConfigKernel.mk").read_text().splitlines()
+        self.assertEqual(board.count("TARGET_KERNEL_MIXED_MODE := false"), 1)
+        product = (DEVICE / "device.mk").read_text().splitlines()
+        self.assertEqual(product.count("PRODUCT_ENABLE_UFFD_GC := true"), 1)
+
     def test_module_loader_before_board_config(self):
         # Android evaluates product packages before reading BoardConfig.
         script = f"""

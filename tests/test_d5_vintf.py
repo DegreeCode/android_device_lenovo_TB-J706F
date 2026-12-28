@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """Synthetic D5 VINTF checks. No host Android tools or real images needed."""
 import importlib.util
+import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
+import xml.etree.ElementTree as ET
 
 SPEC = importlib.util.spec_from_file_location(
     "j706f_vintf", Path(__file__).resolve().parents[1] / "tools/d5/vintf.py")
@@ -65,6 +68,28 @@ class VintfTest(unittest.TestCase):
             with self.assertRaises(v.InputError):
                 v.parser_probe(self.root, "test.config", RELEASE)
 
+    def test_config_manifest_declares_only_target_level(self):
+        manifest = ET.parse(Path(__file__).resolve().parents[1] /
+                            "configs/vintf/manifest.xml").getroot()
+        self.assertEqual((manifest.tag, manifest.get("version"), manifest.get("type"),
+                          manifest.get("target-level")),
+                         ("manifest", "1.0", "device", "7"))
+        self.assertEqual(list(manifest), [])
+
+    def test_kernel_only_cli_contract(self):
+        config = self.root / "kernel.config"
+        config.write_bytes(CONFIG)
+        output = self.root / "report.json"
+        kernel = {"minimum_satisfied": True, "mismatches": {}}
+        argv = ["vintf.py", "--kernel-only", "--config", str(config), "--json", str(output)]
+        with patch.object(v, "compare_config", return_value=kernel), patch.object(sys, "argv", argv):
+            self.assertEqual(v.main(), 0)
+        report = json.loads(output.read_text())
+        self.assertEqual((report["scope"], report["product"], report["target_files"],
+                          report["runtime_verified"], report["exit"]),
+                         ("config", None, None, False, 0))
+        self.assertEqual(report["kernel"], kernel)
+
     def fixture(self):
         def add(name, data):
             file = self.root / name
@@ -111,6 +136,40 @@ class VintfTest(unittest.TestCase):
                 result = v.check_product(self.root, self.root, RELEASE, CONFIG)
                 self.assertFalse(result["actual"]["compatible"])
 
+    def test_product_rejects_bad_generated_manifests_and_matrices(self):
+        meta = self.fixture()
+        vendor = self.root / "vendor/etc/vintf"
+        system = self.root / "system/etc/vintf"
+        cases = [
+            (vendor / "manifest.xml", b'<manifest type="device" target-level="7">'
+                                      b'<kernel target-level="7"/></manifest>'),
+            (vendor / "manifest.xml", b'<manifest type="device" target-level="8"/>'),
+            (vendor / "manifest.xml", b"<manifest"),
+            (vendor / "compatibility_matrix.xml",
+             b'<compatibility-matrix type="framework"/>'),
+            (system / "manifest.xml", b'<manifest type="device"/>'),
+            (system / "compatibility_matrix.7.xml",
+             b'<compatibility-matrix type="device" level="7">'
+             b'<kernel version="4.14.336"/></compatibility-matrix>'),
+            (system / "compatibility_matrix.7.xml",
+             b'<compatibility-matrix level="8"><kernel version="4.14.336"/></compatibility-matrix>'),
+        ]
+        for path, data in cases:
+            with self.subTest(path=path.name, data=data[:40]):
+                original = path.read_bytes()
+                path.write_bytes(data)
+                try:
+                    with self.assertRaises(v.InputError):
+                        v.product_inputs(self.root, RELEASE, CONFIG)
+                finally:
+                    path.write_bytes(original)
+        matrix = system / "compatibility_matrix.7.xml"
+        matrix.unlink()
+        with self.assertRaises(v.InputError):
+            v.product_inputs(self.root, RELEASE, CONFIG)
+        self.fixture()
+        self.assertTrue(meta.is_dir())
+
     def test_incomplete_inputs_are_not_compatible(self):
         meta = self.fixture()
         for item in (meta / "kernel_version.txt", meta / "kernel_configs.txt",
@@ -146,6 +205,39 @@ class VintfTest(unittest.TestCase):
         archive(inputs)
         with patch.object(v, "run", return_value=(0, "", "skipping checks")):
             self.assertFalse(v.check_target(self.root, path, RELEASE, CONFIG)["compatible"])
+        log = "Command `checkvintf --check-compat " + " ".join(
+            f"--dirmap /{part}:data" for part in ("system", "system_ext", "vendor", "product", "apex", "odm"))
+        log += (" --kernel data/META/kernel_version.txt:data/META/kernel_configs.txt"
+                " --property ro.product.first_api_level=29` returns 'compatible'")
+        with patch.object(v, "run", return_value=(0, "", log)):
+            self.assertTrue(v.check_target(self.root, path, RELEASE, CONFIG)["compatible"])
+
+    def test_target_files_reject_skus_and_bad_vendor_manifest(self):
+        path = self.root / "target-files.zip"
+        inputs = {"META/misc_info.txt": b"vintf_enforce=true\n", "VENDOR/build.prop": PROPS,
+                  "META/kernel_configs.txt": CONFIG, "META/kernel_version.txt": RELEASE.encode()}
+
+        def archive(entries):
+            with zipfile.ZipFile(path, "w") as output:
+                for name, data in entries.items():
+                    output.writestr(name, data)
+
+        for extra in ({"META/misc_info.txt": b"vintf_enforce=true\n"
+                                           b"vintf_vendor_manifest_skus=sku1\n"},
+                      {"VENDOR/etc/vintf/manifest_sku1.xml": b"<manifest/>"},
+                      {"VENDOR/etc/vintf/manifest.xml":
+                       b'<manifest type="device" target-level="7">'
+                       b'<kernel target-level="7"/></manifest>'},
+                      {"VENDOR/etc/vintf/compatibility_matrix.xml":
+                       b'<compatibility-matrix type="framework"/>'}):
+            archive({**inputs, **extra})
+            with patch.object(v, "run") as run, self.assertRaises(v.InputError):
+                v.check_target(self.root, path, RELEASE, CONFIG)
+            run.assert_not_called()
+
+        archive({**inputs, "VENDOR/etc/vintf/manifest.xml":
+                 b'<manifest type="device" target-level="7"/>',
+                 "VENDOR/etc/vintf/compatibility_matrix.xml": b'<compatibility-matrix type="device"/>'})
         log = "Command `checkvintf --check-compat " + " ".join(
             f"--dirmap /{part}:data" for part in ("system", "system_ext", "vendor", "product", "apex", "odm"))
         log += (" --kernel data/META/kernel_version.txt:data/META/kernel_configs.txt"

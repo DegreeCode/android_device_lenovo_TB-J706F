@@ -46,7 +46,13 @@ Set `ROW_DUMP` to the unpacked S630601 ROW firmware directory containing
 `vendor/build.prop` and the files in [proprietary-files.txt](proprietary-files.txt).
 Run the extractor once with Python 3.11 or newer. It requires an empty
 or absent `vendor/lenovo/J706F` directory. Run from the Android source root.
-Apply the Connectivity patches once to a clean checkout at `7c04d866538e`.
+Use the [pinned platform revisions](tools/d5/platform-revisions.json)
+from the matching local manifest. Keep the Git metadata for the
+kernel and these three projects. Run the source check before lunch.
+The first invocation reports the plan.
+The second applies the ART and Connectivity patches. It checks the 17
+resulting files against [the integration hashes](tools/d5/integrated.sha256)
+and accepts an already integrated tree. A partial update fails preflight.
 
 ```bash
 device=device/lenovo/J706F
@@ -54,19 +60,38 @@ kit=kernel/lenovo/sm6150/scripts/tb-j706f
 python3 -B "$device/extract-files.py" "${ROW_DUMP:?}"
 python3 -B "$kit/toolchain.py" "$PWD/prebuilts/revanta" --profile a17
 install -Dm755 "$(command -v libdeflate-gzip)" prebuilts/revanta/tools/bin/libdeflate-gzip
-bash "$kit/lineage24/integrate.sh" packages/modules/Connectivity --check
-bash "$kit/lineage24/integrate.sh" packages/modules/Connectivity --apply
+python3 -IB "$device/tools/d5/integrate_sources.py"
+python3 -IB "$device/tools/d5/integrate_sources.py" --apply
+python3 -IB "$device/tools/d5/fbe.py"
 export BUILD_USERNAME=builder BUILD_HOSTNAME=builder
 source build/envsetup.sh
 source vendor/lineage/vars/aosp_target_release
 lunch "lineage_J706F-${aosp_target_release}-userdebug"
-m kernel dtbimage
+m kernel dtbimage vendorimage
 ```
 
 The Lineage kernel task installs signed modules under
 `vendor/lib/modules`. Its `modules.load` starts 32 audio modules, including
 the Cirrus DSP library and amplifier driver. The Wi-Fi HAL loads
 `wlan.ko` separately. Leave the other 11 modules on demand.
+
+Keep the Wi-Fi service, `libwifi-hal.so`, compiled vendor policy, file
+contexts and kernel modules from the same product build. Only
+`/vendor/lib/modules/wlan.ko` carries the dedicated driver type.
+The image builder must apply that label to the inode. Copying a module
+over a file in a previously assembled image can keep an old label.
+
+The product enables userfaultfd GC because the kernel provides
+userfaultfd and MREMAP_DONTUNMAP. ART still checks runtime support and
+probes MOVE on Revanta before using it. Keep the source-built Tethering
+APEX and its J706F BPF objects together. The platform BPF loader remains
+at its pinned revision.
+
+The API 29 adoptable-storage filename setting uses AES-256-CTS. Internal
+storage keeps the ROW UFS fstab, including the separate `wrappedkey`
+flag on `/data`. Android 17 vold's v1 path consults the metadata entry
+for the legacy wrapped-key choice. Its static selection does not confirm
+the key format or CE/DE compatibility on an existing tablet.
 
 ## Offline checks
 
@@ -103,5 +128,42 @@ pass `--system-rollback 1691193600` to `partitions.py` independently of
 the Android security patch date. Give `package.py` both the boot and
 partition reports to check the final images against these settings.
 
-The ROW image build was tested with Revanta .23. Verify the full product
-with .25, including ART, APEX, SELinux and VINTF, before device testing.
+## Platform checks
+
+Build the matching Android components on the same checkout. The HAL-only
+check covers the installed ELF files, Soong variables, file contexts and
+compiled policy. The full check also validates the signed kernel modules.
+
+```bash
+m libwifi-hal android.hardware.wifi-service precompiled_sepolicy \
+  vendor_file_contexts sepolicy_neverallows checkpolicy
+python3 -IB "$device/tools/d5/wifi.py" --hal-only
+m libart vold netd.o offload.o netd@j706f.o offload@j706f.o \
+  netbpfload libnetd_updatable bpfRingbufProg.bpf
+python3 -IB "$device/tools/d5/verify_connectivity.py" --staged
+```
+
+The staging check only examines native binaries and BPF objects. Check the
+installed Tethering package and loader configuration separately.
+
+```bash
+m com.android.tethering mainline_tethering_platform_components bpfloader \
+  deapexer debugfs fsck.erofs
+python3 -IB "$device/tools/d5/verify_connectivity.py"
+```
+
+Use the following checks once the corresponding product, ramdisk and
+active APEX staging directories have been built. Keep kernel metadata
+checks enabled and preserve the original shipping API level.
+
+```bash
+m check-vintf-all checkvintf
+product="$ANDROID_PRODUCT_OUT"
+python3 -IB "$device/tools/d5/wifi.py"
+python3 -IB "$device/tools/d5/fbe.py" --product "$product"
+python3 -IB "$device/tools/d5/vintf.py" --product "$product" \
+  --config "$product/obj/KERNEL_OBJ/.config" --probe-parser --json "$ref/vintf.json"
+```
+
+These offline checks cannot establish runtime HAL availability, boot
+compatibility, data migration or OTA safety.

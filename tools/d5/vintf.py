@@ -132,15 +132,52 @@ def parser_probe(host, config, release):
     return results
 
 
+def property_values(text, key):
+    return [s.partition("=")[2] for line in text.splitlines()
+            if (s := line.strip()).startswith(key + "=")]
+
+
 def property_is(text, key, expected):
-    values = [s.partition("=")[2] for line in text.splitlines()
-              if (s := line.strip()).startswith(key + "=")]
+    values = property_values(text, key)
     require(values == [expected], f"missing, repeated or unexpected {key}")
 
 
 def vendor_properties(text):
     property_is(text, "ro.product.first_api_level", SHIPPING_API)
     property_is(text, "ro.product.vendor.device", "J706F")
+
+
+def xml_root(data, label):
+    try:
+        return ET.fromstring(data)
+    except ET.ParseError as error:
+        raise InputError(f"malformed {label}") from error
+
+
+def validate_vendor_manifest(root):
+    require(root.tag == "manifest" and root.get("type") == "device" and
+            root.get("target-level") == "7", "J706F vendor target level changed")
+    # Level T and newer derive the kernel FCM level from target-level; libvintf
+    # rejects an explicit kernel level in the device manifest (AssembleVintf.cpp).
+    require(root.find("kernel[@target-level]") is None,
+            "device manifest must not set an explicit kernel target-level")
+
+
+def validate_vendor_matrix(root):
+    require(root.tag == "compatibility-matrix" and root.get("type") in (None, "device"),
+            "unexpected vendor compatibility matrix")
+
+
+def validate_system_manifest(root):
+    require(root.tag == "manifest" and root.get("type") in (None, "framework"),
+            "unexpected framework manifest")
+
+
+def validate_framework_matrix(root):
+    require(root.tag == "compatibility-matrix" and root.get("type") in (None, "framework"),
+            "unexpected framework compatibility matrix")
+    require(root.get("level") == "7" and root.find("kernel[@version='4.14.336']") is not None,
+            "missing 4.14 framework matrix requirements")
 
 
 def kernel_inputs(version, config, release, raw):
@@ -164,15 +201,17 @@ def product_inputs(product, release, raw):
     props = maps["vendor"] / "etc/build.prop"
     vendor_properties((props if props.is_file() else maps["vendor"] / "build.prop").read_text())
     vendor = maps["vendor"] / "etc/vintf"
-    manifest = ET.parse(vendor / "manifest.xml").getroot()
-    require(manifest.get("type") == "device" and manifest.get("target-level") == "7",
-            "J706F vendor target level changed")
-    require((vendor / "compatibility_matrix.xml").is_file(), "missing vendor matrix")
+    validate_vendor_manifest(xml_root((vendor / "manifest.xml").read_bytes(), "vendor manifest"))
+    matrix = vendor / "compatibility_matrix.xml"
+    require(matrix.is_file(), "missing vendor matrix")
+    validate_vendor_matrix(xml_root(matrix.read_bytes(), "vendor matrix"))
     system = maps["system"] / "etc/vintf"
-    require((system / "manifest.xml").is_file(), "missing framework manifest")
-    matrix = ET.parse(system / "compatibility_matrix.7.xml").getroot()
-    require(matrix.get("level") == "7" and matrix.find("kernel[@version='4.14.336']") is not None,
-            "missing 4.14 framework matrix requirements")
+    manifest = system / "manifest.xml"
+    require(manifest.is_file(), "missing framework manifest")
+    validate_system_manifest(xml_root(manifest.read_bytes(), "framework manifest"))
+    matrix = system / "compatibility_matrix.7.xml"
+    require(matrix.is_file(), "missing framework matrix")
+    validate_framework_matrix(xml_root(matrix.read_bytes(), "framework matrix"))
     for part in ("vendor", "odm"):
         require(not any((maps[part] / "etc/vintf").glob("manifest_*.xml")),
                 "new SKU requires an explicit check matrix")
@@ -220,10 +259,24 @@ def check_target(host, path, release, raw):
                     f"missing or oversized {name}")
             return package.read(name)
 
-        property_is(read("META/misc_info.txt").decode(), "vintf_enforce", "true")
+        misc = read("META/misc_info.txt").decode()
+        property_is(misc, "vintf_enforce", "true")
+        for key in ("vintf_vendor_manifest_skus", "vintf_odm_manifest_skus"):
+            require(not any(value.strip() for value in property_values(misc, key)),
+                    "new SKU requires an explicit check matrix")
         kernel_inputs(read("META/kernel_version.txt"), read("META/kernel_configs.txt"), release, raw)
         props = "VENDOR/etc/build.prop" if "VENDOR/etc/build.prop" in names else "VENDOR/build.prop"
         vendor_properties(read(props).decode())
+        require(not any(name.startswith(("VENDOR/etc/vintf/manifest_",
+                                         "VENDOR/odm/etc/vintf/manifest_",
+                                         "ODM/etc/vintf/manifest_")) for name in names),
+                "new SKU requires an explicit check matrix")
+        if "VENDOR/etc/vintf/manifest.xml" in names:
+            validate_vendor_manifest(xml_root(read("VENDOR/etc/vintf/manifest.xml"),
+                                              "vendor manifest"))
+        if "VENDOR/etc/vintf/compatibility_matrix.xml" in names:
+            validate_vendor_matrix(xml_root(read("VENDOR/etc/vintf/compatibility_matrix.xml"),
+                                            "vendor matrix"))
     rc, out, err = run(host, "check_target_files_vintf", ["-v", "-p", host.resolve().parent, path])
     logs = out + "\n" + err
     success = [line for line in logs.splitlines() if "returns 'compatible'" in line]

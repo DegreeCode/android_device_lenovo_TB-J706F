@@ -2,6 +2,9 @@
 
 LOCAL_PATH := device/lenovo/J706F
 PRODUCT_SHIPPING_API_LEVEL := 29
+# Revanta backports userfaultfd and MREMAP_DONTUNMAP to the 4.14 kernel.
+PRODUCT_ENABLE_UFFD_GC := true
+$(call inherit-product, device/lenovo/J706F/configs/fbe/fbe.mk)
 PRODUCT_CHARACTERISTICS := tablet
 TARGET_IS_TABLET := true
 TARGET_SCREEN_WIDTH := 2560
