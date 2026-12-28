@@ -12,15 +12,12 @@ WIFI_DRIVER_STATE_CTRL_PARAM := "/dev/wlan"
 WIFI_DRIVER_STATE_ON := "ON"
 WIFI_DRIVER_STATE_OFF := "OFF"
 
-# Use a clean kernel output tree when switching profiles.
-J706F_WLAN_MODE ?= y
-ifeq ($(J706F_WLAN_MODE),y)
-    TARGET_KERNEL_CONFIG_EXT += $(DEVICE_PATH)/configs/wifi/builtin.config
-else ifeq ($(J706F_WLAN_MODE),m)
-    TARGET_KERNEL_CONFIG_EXT += $(DEVICE_PATH)/configs/wifi/module.config
-    # Only libwifi-hal manages the module. Never also insert it from init.
-    WIFI_DRIVER_MODULE_NAME := "wlan"
-    WIFI_DRIVER_MODULE_PATH := "/vendor/lib/modules/wlan.ko"
-else
-    $(error J706F_WLAN_MODE must be y or m)
+# The Android product always pairs the signed wlan.ko with modular audio.
+J706F_WLAN_MODE ?= m
+ifneq ($(J706F_WLAN_MODE),m)
+    $(error J706F requires the modular ROW kernel)
 endif
+TARGET_KERNEL_CONFIG_EXT += $(DEVICE_PATH)/configs/wifi/module.config
+# Only libwifi-hal manages the module. Never also insert it from init.
+WIFI_DRIVER_MODULE_NAME := "wlan"
+WIFI_DRIVER_MODULE_PATH := "/vendor/lib/modules/wlan.ko"

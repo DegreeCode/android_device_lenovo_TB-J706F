@@ -32,6 +32,7 @@ LIMIT = {"boot": 64 << 20, "recovery": 96 << 20, "dtbo": 24 << 20}
 PAGE = 4096
 HEADER = 1660
 ADDRESSES = (0x8000, 0x1000000, 0, 0x100, 0x1F00000)
+RELEASE = "4.14.357-revanta.2026.12.25"
 # The ROW user build's buildvariant suffix is not part of this set.
 ROW_ARGS = (
     "console=ttyMSM0,115200n8 androidboot.hardware=qcom androidboot.console=ttyMSM0 "
@@ -273,9 +274,12 @@ def inspect(product, kernel, dtb, unpack, lz4):
     dtb = read_image(dtb, LIMIT["boot"])
     codec, arm = decompress(kernel, None)
     require(codec == "gzip" and arm[56:60] == b"ARM\x64", "expected arm64 Image.gz")
-    release = re.search(rb"Linux version (4\.14\.357-revanta\.\d{4}\.\d{1,2}\.[1-9]\d*) "
-                        rb"\(builder@localhost\)", arm)
+    release = re.search(rb"Linux version (" + re.escape(RELEASE).encode() +
+                        rb") \(builder@localhost\)", arm)
     require(release, "expected Revanta release and generic Kbuild identity")
+    banner = arm[release.start():release.start() + 1024].split(b"\n", 1)[0]
+    require(b"r416183b" in banner and b"clang version 12.0.5" in banner and
+            b"LLD 12.0.5" in banner, "expected AOSP Clang 12 compiler identity")
     overlay, dtbo = avb_payload(read_image(product / "dtbo.img", LIMIT["dtbo"]), "dtbo")
     check_dt(dtb, overlay)
     dtbo.update(table_sha256=digest(overlay), overlays=32)
@@ -286,6 +290,7 @@ def inspect(product, kernel, dtb, unpack, lz4):
         path = product / (partition + ".img")
         payload, image = avb_payload(read_image(path, LIMIT[partition]), partition)
         info, parts = header(payload, partition == "recovery")
+        # Recompression happens before the shared product kernel is copied.
         require(parts["kernel"][1] == kernel and parts["dtb"][1] == dtb, "kernel or DTB mismatch")
         if partition == "recovery":
             require(parts["recovery_dtbo"][1] == overlay, "embedded DTBO differs from raw table")

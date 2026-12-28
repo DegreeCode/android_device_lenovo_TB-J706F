@@ -22,7 +22,7 @@ TARGET_2ND_CPU_VARIANT := cortex-a55
 
 # ROW header v2. Recovery embeds the DTBO table, boot embeds the DTB.
 TARGET_KERNEL_SOURCE := kernel/lenovo/sm6150
-TARGET_KERNEL_CONFIG := vendor/pearl_row_wifi-perf_defconfig
+TARGET_KERNEL_CONFIG := vendor/pearl_a17_wifi-perf_defconfig
 include $(DEVICE_PATH)/configs/kernel/BoardConfigKernel.mk
 include $(DEVICE_PATH)/configs/wifi/BoardConfigWifi.mk
 include $(DEVICE_PATH)/configs/audio/BoardConfigAudio.mk

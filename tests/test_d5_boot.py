@@ -7,8 +7,10 @@ import lzma
 from pathlib import Path
 import stat
 import struct
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 
@@ -22,8 +24,11 @@ BASE = FDT * 15
 TABLE = (struct.pack(">8I", 0xD7B7AB1E, 1056 + 32 * 48, 32, 32, 32, 32, 4096, 0)
          + b"".join(struct.pack(">8I", 48, 1056 + i * 48, 0, 0, 0, 0, 0, 0) for i in range(32))
          + b"".join(FDT[:-1] + bytes([i]) for i in range(32)))
-KERNEL = gzip.compress(bytes(56) + b"ARM\x64" + bytes(4)
-                       + b"Linux version 4.14.357-revanta.2026.12.1 (builder@localhost)\n", mtime=0)
+KERNEL_RAW = (bytes(56) + b"ARM\x64" + bytes(4)
+              + b"Linux version 4.14.357-revanta.2026.12.25 (builder@localhost) "
+                b"(Android (7284624, based on r416183b) clang version 12.0.5, "
+                b"LLD 12.0.5) #1 SMP PREEMPT\n")
+KERNEL = gzip.compress(KERNEL_RAW, mtime=0)
 PROPS = (b"ro.build.user=builder\nro.build.host=builder\nro.product.vendor.device=J706F\n"
          b"ro.product.vendor.model=Lenovo TB-J706F\nro.build.version.sdk=37\n"
          b"ro.build.type=userdebug\nro.build.ab_update=true\n")
@@ -61,18 +66,18 @@ def ramdisk(recovery=False, extra=b"", props=PROPS, bad_mount=False):
     return lzma.compress(items + extra + TRAILER, check=lzma.CHECK_CRC32, preset=0)
 
 
-def v2(recovery=False, cmdline=None, overlay=TABLE):
+def v2(recovery=False, cmdline=None, overlay=TABLE, kernel=KERNEL):
     rd = ramdisk(recovery)
     if not recovery:
         overlay = b""
     header = bytearray(4096)
-    struct.pack_into("<8s10I", header, 0, b"ANDROID!", len(KERNEL), 0x8000, len(rd),
+    struct.pack_into("<8s10I", header, 0, b"ANDROID!", len(kernel), 0x8000, len(rd),
                      0x1000000, 0, 0, 0x100, 4096, 2, (17 << 25) | (26 << 4) | 6)
     cmd = (cmdline or (boot.ROW_ARGS + " " + boot.UFS_ARG)).encode()
     header[64:64 + len(cmd)] = cmd
-    dtbo_pos = 4096 + len(pad(KERNEL)) + len(pad(rd)) if overlay else 0
+    dtbo_pos = 4096 + len(pad(kernel)) + len(pad(rd)) if overlay else 0
     struct.pack_into("<IQIIQ", header, 1632, len(overlay), dtbo_pos, 1660, len(BASE), 0x1F00000)
-    return bytes(header) + pad(KERNEL) + pad(rd) + pad(overlay) + pad(BASE)
+    return bytes(header) + pad(kernel) + pad(rd) + pad(overlay) + pad(BASE)
 
 
 def footer(raw):
@@ -89,6 +94,28 @@ def fixture(root):
 
 
 class BootChecks(unittest.TestCase):
+    def inspect_product(self, root):
+        def unpack(command, **kwargs):
+            path = Path(command[command.index("--boot_img") + 1])
+            out = Path(command[command.index("--out") + 1])
+            raw, _ = boot.avb_payload(path.read_bytes(), path.stem)
+            _, parts = boot.header(raw, path.stem == "recovery")
+            for label, (_, blob) in parts.items():
+                (out / label).write_bytes(blob)
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch.object(boot.subprocess, "run", side_effect=unpack):
+            return boot.inspect(root, root / "kernel", root / "dtb.img", "unpack", None)
+
+    def product_files(self, root, kernel, boot_kernel=None, recovery_kernel=None):
+        files = {
+            "boot.img": footer(v2(False, kernel=boot_kernel or kernel)),
+            "recovery.img": footer(v2(True, kernel=recovery_kernel or kernel)),
+            "dtbo.img": footer(TABLE), "kernel": kernel, "dtb.img": BASE,
+        }
+        for name, data in files.items():
+            (root / name).write_bytes(data)
+
     def test_target_files_selects_only_named_images(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -207,6 +234,47 @@ class BootChecks(unittest.TestCase):
         for raw in (entry(b"a"), entry(b"a")[:-1], TRAILER + b"x", entry(b"dev") * 2 + TRAILER):
             with self.assertRaises(boot.Invalid):
                 boot.cpio(raw)
+
+    def test_inspect_accepts_recompressed_kernel_with_same_raw_image(self):
+        raw = gzip.decompress(KERNEL)
+        product_kernel = gzip.compress(raw, compresslevel=1, mtime=0)
+        embedded = gzip.compress(raw, compresslevel=9, mtime=0)
+        self.assertNotEqual(product_kernel, KERNEL)
+        self.assertNotEqual(embedded, product_kernel)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.product_files(root, product_kernel, embedded, embedded)
+            with self.assertRaisesRegex(boot.Invalid, "kernel or DTB mismatch"):
+                self.inspect_product(root)
+            self.product_files(root, product_kernel)
+            report = self.inspect_product(root)
+            self.assertEqual(report["kernel_release"], boot.RELEASE)
+            self.assertEqual(report["boot"]["ramdisk"]["compression"], "xz-crc32")
+            self.assertEqual(report["recovery"]["ramdisk"]["compression"], "xz-crc32")
+
+    def test_inspect_rejects_changed_raw_kernel(self):
+        raw = gzip.decompress(KERNEL)
+        changed = gzip.compress(raw + b"X", mtime=0)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.product_files(root, KERNEL, changed, changed)
+            with self.assertRaisesRegex(boot.Invalid, "kernel or DTB mismatch"):
+                self.inspect_product(root)
+
+    def test_inspect_requires_hyphen_release_and_clang12(self):
+        old = gzip.decompress(KERNEL).replace(b"-revanta.", b".revanta.")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.product_files(root, gzip.compress(old, mtime=0))
+            with self.assertRaisesRegex(boot.Invalid, "Revanta release"):
+                self.inspect_product(root)
+        older = (gzip.decompress(KERNEL).replace(b"r416183b", b"r377782d")
+                 .replace(b"12.0.5", b"10.0.7"))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.product_files(root, gzip.compress(older, mtime=0))
+            with self.assertRaisesRegex(boot.Invalid, "Clang 12"):
+                self.inspect_product(root)
 
 
 if __name__ == "__main__":

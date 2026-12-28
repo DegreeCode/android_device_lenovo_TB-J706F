@@ -33,9 +33,7 @@ PRODUCT_COPY_FILES += \
     device/lenovo/J706F/configs/audio/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
     device/lenovo/J706F/configs/audio/init.j706f-dsp.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.j706f-dsp.rc
 
-# Set J706F_WLAN_MODE=m before product selection for the modular test profile.
-ifeq ($(J706F_WLAN_MODE),m)
-    PRODUCT_PACKAGES += toolbox_vendor
-    PRODUCT_COPY_FILES += \
-        device/lenovo/J706F/configs/audio/init.j706f-audio-modules.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.j706f-audio-modules.rc
-endif
+# Product selection precedes BoardConfig. Always include the ROW module loader.
+PRODUCT_PACKAGES += toolbox_vendor
+PRODUCT_COPY_FILES += \
+    device/lenovo/J706F/configs/audio/init.j706f-audio-modules.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.j706f-audio-modules.rc

@@ -11,7 +11,7 @@ SPEC = importlib.util.spec_from_file_location(
     "j706f_vintf", Path(__file__).resolve().parents[1] / "tools/d5/vintf.py")
 v = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(v)
-RELEASE = "4.14.357.revanta.2026.12.1"
+RELEASE = "4.14.357-revanta.2026.12.25"
 CONFIG = b"CONFIG_ARM64=y\nCONFIG_TEST=m\n"
 PROPS = b"ro.product.first_api_level=29\nro.product.vendor.device=J706F\n"
 
@@ -49,11 +49,17 @@ class VintfTest(unittest.TestCase):
             if first == v.BASE_VERSION:
                 return 64, "", "Missing --rootdir or --dirmap option."
             self.assertEqual(Path(first).read_text(), RELEASE)
-            return 64, "", "ERROR: Cannot parse content of <release-file>"
+            return 64, "", "Missing --rootdir or --dirmap option."
 
         with patch.object(v, "run", side_effect=fake):
             result = v.parser_probe(self.root, "test.config", RELEASE)
         self.assertTrue(result["numeric"]["parsed"])
+        self.assertTrue(result["actual"]["parsed"])
+        # Numeric parsing must not hide a rejected full release string.
+        responses = [(64, "", "Missing --rootdir or --dirmap option."),
+                     (64, "", "ERROR: Cannot parse content of <release-file>")]
+        with patch.object(v, "run", side_effect=responses):
+            result = v.parser_probe(self.root, "test.config", RELEASE.replace("-revanta", ".revanta"))
         self.assertFalse(result["actual"]["parsed"])
         with patch.object(v, "run", return_value=(64, "", "unknown option")):
             with self.assertRaises(v.InputError):
