@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: Apache-2.0
+
+soong_namespace {
+}
+
+prebuilt_etc {
+    name: "fstab.J706F",
+    src: "rootdir/etc/fstab.qcom",
+    filename: "fstab.qcom",
+    symlinks: ["fstab.default"],
+    vendor: true,
+}
+
+prebuilt_etc {
+    name: "init.J706F.rc",
+    src: "rootdir/etc/init.qcom.rc",
+    sub_dir: "init/hw",
+    filename_from_src: true,
+    vendor: true,
+}
+
+prebuilt_etc {
+    name: "ueventd.J706F.rc",
+    src: "rootdir/etc/ueventd.rc",
+    filename_from_src: true,
+    vendor: true,
+}

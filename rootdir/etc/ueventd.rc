@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+
+firmware_directories /vendor/firmware_mnt/image/
+
+# ROW device nodes. The platform handles /dev/input/* and /dev/snd/*.
+/dev/wlan                 0660    wifi      wifi
+/dev/qseecom              0660    system    drmrpc
+/dev/smcinvoke            0660    system    drmrpc
+# The audio PD runs as media. System-owned RPC services use owner access.
+/dev/adsprpc-smd          0640    system    media
+/dev/adsprpc-smd-secure   0640    system    media
+/dev/sdsprpc-smd          0660    system    system
+/dev/msm_audio_cal        0660    system    audio
+/dev/wcd_dsp0_control     0660    system    audio
+/dev/wcd-dsp-glink        0660    system    audio
+/dev/sensors              0660    system    system
+/dev/video*               0660    system    camera
+/dev/kgsl-3d0             0666    system    system
+/dev/mdss_rotator         0664    system    system
+/dev/ion                  0664    system    system

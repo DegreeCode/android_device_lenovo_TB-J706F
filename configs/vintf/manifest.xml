@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Target for the rebuilt vendor. The board and services supply HAL fragments. -->
+<manifest version="1.0" type="device" target-level="7"/>

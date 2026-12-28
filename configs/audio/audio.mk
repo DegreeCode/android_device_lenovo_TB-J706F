@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Use the sm6150 branch of the sm8150 CAF HAL and the 32-bit HIDL service.
+PRODUCT_PACKAGES += \
+    android.hardware.audio.service \
+    android.hardware.audio@7.0-impl \
+    android.hardware.audio.effect@7.0-impl \
+    audio.primary.sm6150 \
+    libqti_vndfwk_detect.vendor \
+    audio.r_submix.default \
+    audio.usb.default
+
+# ROW PCM scheduling and speaker protection request. This does not
+# establish that a protection plugin initialized or permit playback.
+PRODUCT_VENDOR_PROPERTIES += \
+    vendor.audio_hal.period_size=192 \
+    vendor.audio_hal.in_period_size=144 \
+    vendor.audio_hal.period_multiplier=3 \
+    vendor.audio.feature.spkr_prot.enable=true
+
+# Use the platform effect libraries. No Dolby factory or SoundTrigger service.
+$(call soong_config_set_bool,frameworks_av,use_aosp_audio_effects_config,true)
+PRODUCT_PACKAGES += aosp_audio_effects.xml
+
+# MultiHAL 2.1 wraps the stock 2.0 sensors.ssc sub-HAL.
+PRODUCT_PACKAGES += android.hardware.sensors@2.1-service.multihal
+
+PRODUCT_COPY_FILES += \
+    frameworks/av/services/audiopolicy/config/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml \
+    frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
+    frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
+    frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml \
+    device/lenovo/J706F/configs/audio/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
+    device/lenovo/J706F/configs/audio/init.j706f-dsp.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.j706f-dsp.rc
+
+# Set J706F_WLAN_MODE=m before product selection for the modular test profile.
+ifeq ($(J706F_WLAN_MODE),m)
+    PRODUCT_PACKAGES += toolbox_vendor
+    PRODUCT_COPY_FILES += \
+        device/lenovo/J706F/configs/audio/init.j706f-audio-modules.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.j706f-audio-modules.rc
+endif

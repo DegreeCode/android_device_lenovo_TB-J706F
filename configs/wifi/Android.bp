@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: Apache-2.0
+
+prebuilt_etc {
+    name: "init.J706F.wifi.rc",
+    src: "init.J706F.wifi.rc",
+    sub_dir: "init",
+    filename_from_src: true,
+    vendor: true,
+}
+
+install_symlink {
+    name: "j706f_wifi_ini_symlink",
+    vendor: true,
+    installed_location: "firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini",
+    symlink_target: "/vendor/etc/wifi/WCNSS_qcom_cfg.ini",
+}
+
+// Only the link is installed. Calibration stays on read-only persist.
+install_symlink {
+    name: "j706f_wifi_mac_symlink",
+    vendor: true,
+    installed_location: "firmware/wlan/qca_cld/wlan_mac.bin",
+    symlink_target: "/mnt/vendor/persist/wlan_mac.bin",
+}
