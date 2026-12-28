@@ -6,6 +6,8 @@ ifneq ($(TARGET_KERNEL_CONFIG),vendor/pearl_a17_wifi-perf_defconfig)
     $(error J706F fcm7 requires vendor/pearl_a17_wifi-perf_defconfig)
 endif
 MERGE_ALL_KERNEL_CONFIGS_AT_ONCE := true
+# This non-GKI board installs the complete signed module set on vendor.
+TARGET_KERNEL_MIXED_MODE := false
 TARGET_KERNEL_CONFIG_EXT += $(DEVICE_PATH)/configs/kernel/revanta.config
 
 # checkvintf treats a leading dot in LOCALVERSION as a fourth numeric field.
