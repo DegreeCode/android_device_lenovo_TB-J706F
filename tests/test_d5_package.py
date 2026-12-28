@@ -5,6 +5,7 @@ import base64
 import hashlib
 import importlib.util
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -88,6 +89,54 @@ class PackageTest(unittest.TestCase):
         text = (TREE / "device.mk").read_text().replace(chr(92) + "\n", " ")
         partitions = text.split("AB_OTA_PARTITIONS :=", 1)[1].splitlines()[0].split()
         self.assertCountEqual(partitions, pkg.CAPACITY)
+
+    def test_runtime_dependencies(self):
+        pins = pkg.runtime_pins()
+        entries = (TREE / "row-files.sha256").read_text().splitlines()
+        expected = {"VENDOR/" + path[7:]: digest for digest, path in map(str.split, entries)
+                    if path.endswith("/libsdedrm.so") or path.startswith(
+                        ("vendor/firmware/cs35l41-", "vendor/firmware/spk"))}
+        self.assertEqual(len(expected), 19)
+        self.assertEqual(pins, expected)
+        data = {name: name.encode() for name in pins}
+        fixture = {name: hashlib.sha256(blob).hexdigest() for name, blob in data.items()}
+
+        def check():
+            archive(self.target, data)
+            with zipfile.ZipFile(self.target) as z, patch.object(pkg, "runtime_pins", return_value=fixture):
+                return pkg.check_runtime_files(z, pkg.unique_entries(z))
+
+        self.assertEqual(check(), fixture)
+        for name in pins:
+            with self.subTest(name=name):
+                original = data.pop(name)
+                with self.assertRaisesRegex(pkg.InvalidPackage, "Missing runtime dependency"):
+                    check()
+                data[name] = b"wrong"
+                with self.assertRaisesRegex(pkg.InvalidPackage, "Wrong ROW runtime dependency"):
+                    check()
+                data[name] = original
+
+    def test_runtime_files_in_ext4(self):
+        tools = [shutil.which(tool, path="/usr/sbin:/sbin:/usr/bin:/bin")
+                 for tool in ("mke2fs", "debugfs")]
+        if not all(tools):
+            self.skipTest("e2fsprogs required for ext4 fixture")
+        mkfs, debugfs = map(Path, tools)
+        src = self.folder / "source"
+        (src / "lib64").mkdir(parents=True)
+        (src / "lib64/libsdedrm.so").write_bytes(b"fixture")
+        image = self.folder / "vendor.img"
+        subprocess.run([mkfs, "-q", "-t", "ext4", "-d", src, "-F", image, "4M"],
+                       check=True, capture_output=True)
+        original = pkg.sha256(image)
+        digest = hashlib.sha256(b"fixture").hexdigest()
+        path = "VENDOR/lib64/libsdedrm.so"
+        pkg.check_vendor_runtime(image, debugfs.parent, {path: digest})
+        for bad in ({path: "0" * 64}, {"VENDOR/lib/libsdedrm.so": digest}):
+            with self.assertRaisesRegex(pkg.InvalidPackage, "vendor.img"):
+                pkg.check_vendor_runtime(image, debugfs.parent, bad)
+        self.assertEqual(pkg.sha256(image), original)
 
     def test_target_and_manifest(self):
         images = self.inspect()

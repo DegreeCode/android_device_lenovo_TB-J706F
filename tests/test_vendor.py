@@ -38,6 +38,24 @@ class VendorTest(unittest.TestCase):
                 self.assertIn(f"vendor/{bits}/{file}", pins)
         self.assertTrue(all(not p.endswith(".ko") for p in pins))
 
+    def test_display_and_speaker_inputs(self):
+        pins = extract.read_manifest(TREE)
+        for abi in ("lib", "lib64"):
+            self.assertIn(f"vendor/{abi}/libsdedrm.so", pins)
+        firmware = {"cs35l41-dsp1-spk-prot.wmfw"}
+        for speaker in range(1, 5):
+            firmware.add(f"cs35l41-dsp1-spk-prot{speaker}.bin")
+            firmware.update(f"spk{speaker}_fast_switch{n}.txt" for n in range(1, 4))
+        actual = {Path(p).name for p in pins if p.startswith(
+            ("vendor/firmware/cs35l41-", "vendor/firmware/spk"))}
+        self.assertEqual(actual, firmware)
+
+    def test_bq27541_supply_label(self):
+        lines = (TREE / "sepolicy/vendor/genfs_contexts").read_text().splitlines()
+        gauge = "/devices/platform/soc/a8c000.i2c/i2c-2/2-0055/power_supply/bq27541-0"
+        self.assertIn(["genfscon", "sysfs", gauge, "u:object_r:sysfs_batteryinfo:s0"],
+                      [line.split() for line in lines])
+
     def test_deny_extraction_overrides(self):
         for unsupported in ("vendor/bin/../hidden", "vendor/bin/image;DISABLE_DEPS",
                             "vendor/lib/modules/wlan.ko", "vendor/firmware/goodix_firmware.bin",

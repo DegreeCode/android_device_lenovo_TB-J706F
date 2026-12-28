@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: Apache-2.0
+# The external fuel gauge sits on I2C, outside the PM6150 supply paths.
+genfscon sysfs /devices/platform/soc/a8c000.i2c/i2c-2/2-0055/power_supply/bq27541-0 u:object_r:sysfs_batteryinfo:s0

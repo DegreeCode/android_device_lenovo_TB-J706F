@@ -46,6 +46,17 @@ Set `ROW_DUMP` to the unpacked S630601 ROW firmware directory containing
 `vendor/build.prop` and the files in [proprietary-files.txt](proprietary-files.txt).
 Run the extractor once with Python 3.11 or newer. It requires an empty
 or absent `vendor/lenovo/J706F` directory. Run from the Android source root.
+
+Regenerate the vendor tree if it predates the display and speaker inputs.
+The CAF display stack opens `libsdedrm.so` at runtime. The four CS35L41
+amplifiers share one protection image and use separate tuning and switch
+files. The ROW image supplies three switch profiles per speaker. Keep
+factory calibration on the device. Verify protection on all four amplifiers
+before playback. The target-files check verifies both DRM libraries and
+all 17 speaker files against the ROW hashes in both the staging tree and
+the expanded vendor image. Build the Android host tool with `m debugfs`
+before running the check.
+
 Use the [pinned platform revisions](tools/d5/platform-revisions.json)
 from the matching local manifest. Keep the Git metadata for the
 kernel and these three projects. Run the source check before lunch.

@@ -72,6 +72,50 @@ def small(archive, name):
     return archive.read(info)
 
 
+def runtime_pins():
+    """These files are requested by name, outside the normal ELF dependency graph."""
+    source = Path(__file__).resolve().parents[2] / "row-files.sha256"
+    wanted = {"lib/libsdedrm.so", "lib64/libsdedrm.so",
+              "firmware/cs35l41-dsp1-spk-prot.wmfw"}
+    for amp in range(1, 5):
+        wanted.add(f"firmware/cs35l41-dsp1-spk-prot{amp}.bin")
+        wanted.update(f"firmware/spk{amp}_fast_switch{n}.txt" for n in range(1, 4))
+    pins = {}
+    for line in source.read_text().splitlines():
+        digest, name = line.split()
+        if name.startswith("vendor/") and name[7:] in wanted:
+            pins["VENDOR/" + name[7:]] = digest
+    require(len(pins) == len(wanted), "Incomplete ROW display or speaker pins")
+    return pins
+
+
+def check_runtime_files(archive, names):
+    pins = runtime_pins()
+    for name, digest in pins.items():
+        require(name in names, f"Missing runtime dependency {name}")
+        require(hashlib.sha256(small(archive, name)).hexdigest() == digest,
+                f"Wrong ROW runtime dependency {name}")
+    return pins
+
+
+def check_vendor_runtime(image, tools, pins):
+    """Bind the staged inputs to the expanded ext4 image used for OTA comparison."""
+    debugfs = (tools / "debugfs").resolve()
+    require(debugfs.is_file(), "Build the debugfs host tool")
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, (name, digest) in enumerate(pins.items()):
+            # The path is from the fixed ROW list, never supplied by the archive.
+            dest = f"blob-{i}"
+            command = f"dump /{name.removeprefix('VENDOR/')} {dest}"
+            result = subprocess.run([debugfs, "-R", command, image.resolve()], cwd=tmp,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    timeout=30)
+            blob = Path(tmp) / dest
+            # debugfs may exit successfully even if the source file was missing.
+            require(result.returncode == 0 and blob.is_file() and sha256(blob) == digest,
+                    f"Missing or incorrect ROW dependency in vendor.img: {name}")
+
+
 def properties(content, wanted=None):
     result = {}
     for line in content.decode("utf-8").splitlines():
@@ -198,7 +242,7 @@ def check_dtbo_alias(primary, other, avbtool, partition_report):
             "table_bytes": len(first[0]), "difference": "avb-salt-and-digest"}
 
 
-def target_images(archive, names, tools, *, avbtool=None, partition_report=None):
+def target_images(archive, names, tools, *, avbtool=None, partition_report=None, runtime_files=None):
     images = {}
     for part, limit in sorted(CAPACITY.items()):
         paths = [f"{prefix}/{part}.img" for prefix in ("IMAGES", "PREBUILT_IMAGES", "RADIO")]
@@ -239,6 +283,8 @@ def target_images(archive, names, tools, *, avbtool=None, partition_report=None)
                 require(raw.stat().st_size == block * count, f"Wrong expanded {part} size")
             size = raw.stat().st_size
             require(0 < size <= limit and size % 4096 == 0, f"Invalid expanded {part} size")
+            if part == "vendor" and runtime_files is not None:
+                check_vendor_runtime(raw, tools, runtime_files)
             images[part] = {"bytes": size, "sha256": sha256(raw) if raw != packed else packed_hash,
                             "archive_sha256": packed_hash}
             if alias_check:
@@ -480,13 +526,15 @@ def main():
     tools = args.host_bin.resolve()
     target_hash = sha256(args.target_files)
     with zipfile.ZipFile(args.target_files) as archive:
-        system = target_metadata(archive, unique_entries(archive))
-        images = target_images(archive, set(archive.namelist()), tools,
+        names = unique_entries(archive)
+        system = target_metadata(archive, names)
+        checked_files = check_runtime_files(archive, names)
+        images = target_images(archive, names, tools,
                                avbtool=args.top / "external/avb/avbtool.py",
-                               partition_report=args.partition_report)
+                               partition_report=args.partition_report, runtime_files=checked_files)
     summary = {"device": DEVICE, "model": MODEL, "target_files_sha256": target_hash,
                "images": images, "scope": "target-files-only", "ota": None,
-               "matched_report_hashes": None}
+               "matched_report_hashes": None, "row_runtime_files_verified": len(checked_files)}
     if args.boot_report:
         summary["matched_report_hashes"] = crosscheck_reports(
             images, args.boot_report, args.partition_report, system)
