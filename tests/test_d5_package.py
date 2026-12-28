@@ -1,0 +1,229 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Tiny synthetic J706F target-files and OTA checks. No Android build required."""
+
+import base64
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+from types import SimpleNamespace as Record
+import unittest
+from unittest.mock import patch
+import zipfile
+
+
+TREE = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("d5_package", TREE / "tools/d5/package.py")
+pkg = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pkg)
+
+
+def properties(values):
+    return "".join(f"{k}={v}\n" for k, v in values.items())
+
+
+def archive(path, members):
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as z:
+        for name, content in members.items():
+            z.writestr(name, content)
+
+
+def synthetic_target():
+    data = {
+        "META/ab_partitions.txt": "\n".join(sorted(pkg.CAPACITY)) + "\n",
+        "META/kernel_version.txt": "4.14.357",
+        "META/kernel_configs.txt": "CONFIG_ARM64=y",
+        "META/misc_info.txt": properties({
+            "ab_update": "true", "avb_enable": "true", "vintf_enforce": "true",
+            "build_type": "userdebug", "use_dynamic_partitions": "true",
+            "super_partition_size": "12884901888", "super_partition_groups": pkg.GROUP,
+            "super_qti_dynamic_partitions_group_size": "6438256640",
+            "dynamic_partition_list": "product system system_ext vendor",
+        }),
+        "SYSTEM/build.prop": properties({
+            "ro.build.version.sdk": "37", "ro.build.date.utc": "1000",
+            "ro.build.version.incremental": "test", "ro.build.version.security_patch": "2026-01-01",
+        }),
+    }
+    for part in ("product", "vendor"):
+        data[f"{part.upper()}/etc/build.prop"] = properties({
+            f"ro.product.{part}.device": "J706F", f"ro.product.{part}.model": "Lenovo TB-J706F",
+        })
+    for p in pkg.CAPACITY:
+        data[f"IMAGES/{p}.img"] = p.encode().ljust(4096, b"\0")
+    return data
+
+
+def synthetic_manifest(images):
+    group = Record(name=pkg.GROUP, size=pkg.GROUP_SIZE, partition_names=sorted(pkg.LOGICAL))
+    dynamic = Record(snapshot_enabled=False, vabc_enabled=False, groups=[group])
+    manifest = Record(block_size=4096, minor_version=0, partial_update=False,
+                      dynamic_partition_metadata=dynamic, partitions=[])
+    for name, info in images.items():
+        manifest.partitions.append(Record(
+            partition_name=name, operations=[1], HasField=lambda _: False,
+            new_partition_info=Record(size=info["bytes"], hash=bytes.fromhex(info["sha256"]))))
+    return manifest
+
+
+class PackageTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.data = synthetic_target()
+        self.target = self.folder / "target.zip"
+
+    def inspect(self):
+        archive(self.target, self.data)
+        with zipfile.ZipFile(self.target) as z:
+            names = pkg.unique_entries(z)
+            pkg.target_metadata(z, names)
+            return pkg.target_images(z, names, self.folder)
+
+    def test_partition_set_tracks_device_makefile(self):
+        text = (TREE / "device.mk").read_text().replace(chr(92) + "\n", " ")
+        partitions = text.split("AB_OTA_PARTITIONS :=", 1)[1].splitlines()[0].split()
+        self.assertCountEqual(partitions, pkg.CAPACITY)
+
+    def test_target_and_manifest(self):
+        images = self.inspect()
+        self.assertEqual(len(images), 9)
+        pkg.verify_manifest(synthetic_manifest(images), images)
+        self.data["PREBUILT_IMAGES/dtbo.img"] = self.data["IMAGES/dtbo.img"]
+        self.assertEqual(self.inspect(), images)
+        self.data["PREBUILT_IMAGES/dtbo.img"] = b"mismatch"
+        with self.assertRaisesRegex(pkg.InvalidPackage, "Conflicting"):
+            self.inspect()
+
+    def test_wrong_model(self):
+        key = "PRODUCT/etc/build.prop"
+        self.data[key] = self.data[key].replace("TB-J706F", "other")
+        with self.assertRaisesRegex(pkg.InvalidPackage, "model"):
+            self.inspect()
+
+    def test_partition_allowlist(self):
+        images = self.inspect()
+        for field in ("persist", "modem", "userdata", "super", "boot_a", "vbmeta"):
+            with self.subTest(field=field):
+                manifest = synthetic_manifest(images)
+                manifest.partitions[0].partition_name = field
+                with self.assertRaisesRegex(pkg.InvalidPackage, "unapproved"):
+                    pkg.verify_manifest(manifest, images)
+        self.data["META/ab_partitions.txt"] += "persist\n"
+        with self.assertRaisesRegex(pkg.InvalidPackage, "partition list"):
+            self.inspect()
+
+    def test_logical_and_source_guards(self):
+        images = self.inspect()
+        manifest = synthetic_manifest(images)
+        manifest.dynamic_partition_metadata.groups[0].partition_names.append("metadata")
+        with self.assertRaisesRegex(pkg.InvalidPackage, "dynamic partition"):
+            pkg.verify_manifest(manifest, images)
+        manifest = synthetic_manifest(images)
+        manifest.partitions[0].HasField = lambda key: key == "old_partition_info"
+        with self.assertRaisesRegex(pkg.InvalidPackage, "differs"):
+            pkg.verify_manifest(manifest, images)
+
+    def test_changed_image_and_oversize(self):
+        manifest = synthetic_manifest(self.inspect())
+        self.data["IMAGES/boot.img"] = b"changed".ljust(4096, b"\0")
+        with self.assertRaisesRegex(pkg.InvalidPackage, "differs"):
+            pkg.verify_manifest(manifest, self.inspect())
+        self.data["IMAGES/vbmeta.img"] = b"V" * (65536 + 4096)
+        with self.assertRaisesRegex(pkg.InvalidPackage, "expanded"):
+            self.inspect()
+
+    def test_crosscheck_full_reports(self):
+        images = self.inspect()
+        partition_file = self.folder / "partitions.json"
+        boot_file = self.folder / "boot.json"
+        boot_file.write_text(json.dumps({name: images[name] for name in ("boot", "recovery", "dtbo")}))
+        report = {"scope": "avb-and-super", "lp": {"expanded_bytes": 12884901888},
+                  "verified_chain": True, "images": {name: dict(image, expanded_bytes=image["bytes"],
+                  expanded_sha256=image["sha256"]) for name, image in images.items()}}
+        partition_file.write_text(json.dumps(report))
+        self.assertEqual(set(pkg.crosscheck_reports(images, boot_file, partition_file)),
+                         {"boot", "partitions"})
+        report["images"]["vendor"]["expanded_sha256"] = "changed"
+        partition_file.write_text(json.dumps(report))
+        with self.assertRaisesRegex(pkg.InvalidPackage, "AVB/LP report"):
+            pkg.crosscheck_reports(images, boot_file, partition_file)
+
+    def test_ota_metadata(self):
+        system = pkg.properties(self.data["SYSTEM/build.prop"].encode())
+        pre = Record(device=["J706F"], build=[], build_incremental="", partition_state=[])
+        post = Record(device=["J706F"], build=["Lenovo/lineage_J706F/J706F:17/fixture"],
+                      sdk_level="37", build_incremental="test",
+                      security_patch_level="2026-01-01", timestamp=1000)
+        entries = {"ota-property-files": "a", "ota-streaming-property-files": "b"}
+        proto = Record(AB=1, type=1, precondition=pre, postcondition=post, wipe=False,
+                       downgrade=False, retrofit_dynamic_partitions=False, spl_downgrade=False,
+                       required_cache=0, property_files=entries)
+        legacy = {"ota-type": "AB", "pre-device": "J706F", "ota-required-cache": "0",
+                  "post-build": post.build[0], "post-build-incremental": "test",
+                  "post-sdk-level": "37", "post-security-patch-level": "2026-01-01",
+                  "post-timestamp": "1000", **entries}
+        pkg.ota_metadata(legacy, proto, system)
+        for name in ("pre-device", "ota-wipe", "ota-downgrade", "spl-downgrade", "serialno"):
+            with self.subTest(name=name), self.assertRaises(pkg.InvalidPackage):
+                pkg.ota_metadata({**legacy, name: "other"}, proto, system)
+        pre.device.append("other")
+        with self.assertRaises(pkg.InvalidPackage):
+            pkg.ota_metadata(legacy, proto, system)
+
+    def test_payload_digest_and_signature_extent(self):
+        metadata = pkg.HEADER.pack(b"CrAU", 2, 3, 1) + b"abc"
+        payload = metadata + b"m" + b"xyz" + b"s"
+
+        def digest(b):
+            return base64.b64encode(hashlib.sha256(b).digest()).decode()
+
+        props = properties({"FILE_SIZE": len(payload), "FILE_HASH": digest(payload),
+                            "METADATA_SIZE": len(metadata), "METADATA_HASH": digest(metadata)})
+        manifest = Record(IsInitialized=lambda: True, signatures_offset=3, signatures_size=1)
+        cls = Record(FromString=lambda _: manifest)
+        for content in (payload, payload[:-1] + b"X"):
+            archive(self.target, {pkg.PAYLOAD: content, pkg.PROPERTIES: props})
+            with zipfile.ZipFile(self.target) as z:
+                if content == payload:
+                    self.assertEqual(pkg.parse_payload(z, cls)[1], len(metadata) + 1)
+                else:
+                    with self.assertRaisesRegex(pkg.InvalidPackage, "properties mismatch"):
+                        pkg.parse_payload(z, cls)
+
+    def test_reject_wrong_signature_or_silent_tool(self):
+        cert = self.folder / "fixture.x509.pem"
+        cert.write_bytes(b"fixture")
+        for code in (0, 1):
+            with self.subTest(code=code), patch.object(pkg.subprocess, "run",
+                    return_value=subprocess.CompletedProcess([], code, stdout=b"")):
+                with self.assertRaises(pkg.InvalidPackage):
+                    pkg.verify_signatures(self.folder, cert, self.target, 3)
+
+    def test_negative_control_only_changes_copy(self):
+        cert = self.folder / "fixture.x509.pem"
+        cert.write_bytes(b"fixture")
+        self.target.write_bytes(b"sample")
+        result = b"Whole package signature VERIFIED\nPayload signatures VERIFIED"
+
+        def checker(command, **kwargs):
+            content = command[-1].read_bytes()
+            if command[-1] == self.target:
+                return subprocess.CompletedProcess([], 0, stdout=result)
+            self.assertEqual(content, b"samqle")
+            return subprocess.CompletedProcess([], 1, stdout=b"AssertionError: Verification failed.")
+
+        with patch.object(pkg.subprocess, "run", side_effect=checker):
+            pkg.verify_signatures(self.folder, cert, self.target, 3)
+        self.assertEqual(self.target.read_bytes(), b"sample")
+        with patch.object(pkg.subprocess, "run",
+                          return_value=subprocess.CompletedProcess([], 0, stdout=result)):
+            with self.assertRaisesRegex(pkg.InvalidPackage, "negative control"):
+                pkg.verify_signatures(self.folder, cert, self.target, 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

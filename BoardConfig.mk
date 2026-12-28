@@ -23,6 +23,7 @@ TARGET_2ND_CPU_VARIANT := cortex-a55
 # ROW header v2. Recovery embeds the DTBO table, boot embeds the DTB.
 TARGET_KERNEL_SOURCE := kernel/lenovo/sm6150
 TARGET_KERNEL_CONFIG := vendor/pearl_row_wifi-perf_defconfig
+include $(DEVICE_PATH)/configs/kernel/BoardConfigKernel.mk
 include $(DEVICE_PATH)/configs/wifi/BoardConfigWifi.mk
 include $(DEVICE_PATH)/configs/audio/BoardConfigAudio.mk
 
@@ -35,8 +36,12 @@ BOARD_MKBOOTIMG_ARGS := --header_version $(BOARD_BOOT_HEADER_VERSION) \
     --second_offset 0 --tags_offset 0x00000100 --dtb_offset 0x01f00000
 BOARD_INCLUDE_DTB_IN_BOOTIMG := true
 BOARD_KERNEL_SEPARATED_DTBO := true
+include $(DEVICE_PATH)/configs/dt/BoardConfigDt.mk
 BOARD_INCLUDE_RECOVERY_DTBO := true
 BOARD_USES_RECOVERY_AS_BOOT := false
+# The ROW header places the DTB 15 MiB after the ramdisk. The cp2a recovery
+# cpio exceeds that gap with gzip. Keep both stock addresses and use XZ/CRC32.
+BOARD_RAMDISK_USE_XZ := true
 BOARD_KERNEL_CMDLINE := console=ttyMSM0,115200n8 androidboot.hardware=qcom androidboot.console=ttyMSM0
 BOARD_KERNEL_CMDLINE += androidboot.memcg=1 lpm_levels.sleep_disabled=1 video=vfb:640x400,bpp=32,memsize=3072000
 BOARD_KERNEL_CMDLINE += msm_rtb.filter=0x237 service_locator.enable=1 swiotlb=1 androidboot.usbcontroller=a600000.dwc3

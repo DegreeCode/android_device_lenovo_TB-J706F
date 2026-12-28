@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Verify the J706F target-files archive and an optional full, signed A/B OTA.
+
+Run at the Android source root with Python 3.11+, protobuf 4.25+ and the
+matching host tools. Trust the supplied public certificate independently of
+the package. Only regular input files and temporary output images are used.
+"""
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+
+DEVICE = "J706F"
+MODEL = "Lenovo TB-J706F"
+LOGICAL = {"system", "product", "vendor", "system_ext"}
+GROUP = "qti_dynamic_partitions"
+GROUP_SIZE = 6438256640
+CAPACITY = {"boot": 67108864, "recovery": 100663296, "dtbo": 25165824,
+            "vbmeta": 65536, "vbmeta_system": 65536,
+            **dict.fromkeys(LOGICAL, GROUP_SIZE)}
+METADATA = "META-INF/com/android/metadata"
+PAYLOAD = "payload.bin"
+PROPERTIES = "payload_properties.txt"
+HEADER = struct.Struct(">4sQQI")
+CHUNK = 1024 * 1024
+
+
+class InvalidPackage(ValueError):
+    """Failure messages contain no input paths, raw build properties or keys."""
+
+
+def require(condition, message):
+    if not condition:
+        raise InvalidPackage(message)
+
+
+def sha256(path):
+    require(path.is_file() and not path.is_symlink(), "Expected a regular file")
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def unique_entries(archive):
+    names = set()
+    for item in archive.infolist():
+        name = item.filename
+        require(name == item.orig_filename and name not in names and
+                not name.startswith("/") and "\\" not in name and
+                ".." not in name.split("/"), "Ambiguous ZIP entry")
+        names.add(name)
+    return names
+
+
+def small(archive, name):
+    info = archive.getinfo(name)
+    require(0 < info.file_size <= 4 * CHUNK and not stat.S_ISLNK(info.external_attr >> 16),
+            "Invalid metadata file")
+    return archive.read(info)
+
+
+def properties(content, wanted=None):
+    result = {}
+    for line in content.decode("utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        key, sep, value = line.partition("=")
+        if wanted is not None and key not in wanted:
+            continue
+        require(sep and key and key not in result, "Malformed or duplicate property")
+        result[key] = value.strip()
+    return result
+
+
+def exact(items, expected, message):
+    values = list(items)
+    require(len(values) == len(expected) and set(values) == set(expected), message)
+
+
+def target_metadata(archive, names):
+    exact(small(archive, "META/ab_partitions.txt").decode().splitlines(),
+          CAPACITY, "Unexpected target-files A/B partition list")
+    required = {"ab_update": "true", "avb_enable": "true", "vintf_enforce": "true",
+                "build_type": "userdebug", "use_dynamic_partitions": "true",
+                "super_partition_size": "12884901888", "super_partition_groups": GROUP,
+                f"super_{GROUP}_group_size": str(GROUP_SIZE)}
+    misc = properties(small(archive, "META/misc_info.txt"),
+                      set(required) | {"ota_override_device", "virtual_ab", "dynamic_partition_list"})
+    require(all(misc.get(k) == v for k, v in required.items()) and
+            misc.get("virtual_ab", "false") == "false" and
+            misc.get("ota_override_device", DEVICE) == DEVICE, "Wrong product layout")
+    exact(misc.get("dynamic_partition_list", "").split(), LOGICAL, "Wrong logical partitions")
+    for name in ("META/kernel_version.txt", "META/kernel_configs.txt"):
+        require(archive.getinfo(name).file_size > 0, "Missing VINTF kernel input")
+
+    def build_props(partition, keys):
+        for suffix in ("etc/build.prop", "build.prop"):
+            path = f"{partition}/{suffix}"
+            if path in names:
+                return properties(small(archive, path), keys)
+        raise InvalidPackage("Missing build properties")
+
+    for part in ("product", "vendor"):
+        fields = {f"ro.product.{part}.device": DEVICE, f"ro.product.{part}.model": MODEL}
+        require(build_props(part.upper(), fields) == fields, "Wrong device or model")
+    keys = {"ro.build.version.sdk", "ro.build.version.incremental",
+            "ro.build.version.security_patch", "ro.build.date.utc"}
+    system = build_props("SYSTEM", keys)
+    require(system.keys() == keys and all(system.values()) and
+            system["ro.build.version.sdk"] == "37", "Expected Android 17")
+    return system
+
+
+def target_images(archive, names, tools):
+    images = {}
+    for part, limit in sorted(CAPACITY.items()):
+        paths = [f"{prefix}/{part}.img" for prefix in ("IMAGES", "PREBUILT_IMAGES", "RADIO")]
+        candidates = [path for path in paths if path in names]
+        require(candidates, f"Missing {part} image")
+        input_info = archive.getinfo(candidates[0])
+        require(0 < input_info.file_size <= limit + 64 * CHUNK, f"Invalid {part} image size")
+        with tempfile.TemporaryDirectory() as tmp:
+            packed = Path(tmp) / "input.img"
+            with archive.open(input_info) as src, packed.open("xb") as dst:
+                shutil.copyfileobj(src, dst, CHUNK)
+            packed_hash = sha256(packed)
+            for alias in candidates[1:]:
+                with archive.open(alias) as stream:
+                    require(hashlib.file_digest(stream, "sha256").hexdigest() == packed_hash,
+                            f"Conflicting {part} images")
+            raw = packed
+            with packed.open("rb") as stream:
+                head = stream.read(28)
+            if head.startswith(b"\x3a\xff\x26\xed"):
+                block, count = struct.unpack_from("<II", head, 12)
+                require(0 < block * count <= limit, f"Oversize sparse {part} image")
+                raw = Path(tmp) / "raw.img"
+                run([tools / "simg2img", packed, raw])
+                require(raw.stat().st_size == block * count, f"Wrong expanded {part} size")
+            size = raw.stat().st_size
+            require(0 < size <= limit and size % 4096 == 0, f"Invalid expanded {part} size")
+            images[part] = {"bytes": size, "sha256": sha256(raw) if raw != packed else packed_hash,
+                            "archive_sha256": packed_hash}
+    require(sum(images[p]["bytes"] for p in LOGICAL) <= GROUP_SIZE, "Oversize dynamic group")
+    return images
+
+
+def run(command, *, expect_rejection=False):
+    # Keep tool diagnostics and paths out of the receipt. Avoid disabling the
+    # assertions in Android's Python signature checker via an inherited flag.
+    env = os.environ.copy()
+    env.pop("PYTHONOPTIMIZE", None)
+    env["PATH"] = str(command[0].parent) + os.pathsep + env["PATH"]
+    result = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if expect_rejection:
+        require(result.returncode != 0 and b"Verification failed." in result.stdout,
+                "Signature negative control did not fail as expected")
+    else:
+        require(result.returncode == 0, "Android host tool failed")
+    return result.stdout
+
+
+def schemas(top, tools):
+    from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
+
+    with tempfile.TemporaryDirectory() as tmp:
+        descriptor = Path(tmp) / "schemas.pb"
+        run([tools / "aprotoc", f"--proto_path={top}", f"--descriptor_set_out={descriptor}",
+             "build/make/tools/releasetools/ota_metadata.proto",
+             "system/update_engine/update_metadata.proto"])
+        pool = descriptor_pool.DescriptorPool()
+        for file in descriptor_pb2.FileDescriptorSet.FromString(descriptor.read_bytes()).file:
+            pool.Add(file)
+    return [message_factory.GetMessageClass(pool.FindMessageTypeByName(name))
+            for name in ("build.tools.releasetools.OtaMetadata",
+                         "chromeos_update_engine.DeltaArchiveManifest")]
+
+
+def ota_metadata(legacy, proto, system):
+    pre, post = proto.precondition, proto.postcondition
+    require(proto.type == proto.AB and not any((proto.wipe, proto.downgrade,
+            proto.spl_downgrade, proto.retrofit_dynamic_partitions, pre.build,
+            pre.build_incremental, pre.partition_state)), "Expected a full non-wiping A/B OTA")
+    require(list(pre.device) == list(post.device) == [DEVICE] and len(post.build) == 1 and
+            re.fullmatch(r"[^/| ]+/[^/| ]+/J706F:17/[^| ]+", post.build[0]),
+            "Wrong OTA build or device")
+    require(post.sdk_level == system["ro.build.version.sdk"] and
+            post.build_incremental == system["ro.build.version.incremental"] and
+            post.security_patch_level == system["ro.build.version.security_patch"] and
+            str(post.timestamp) == system["ro.build.date.utc"], "OTA and target build differ")
+    expected = {"ota-type": "AB", "pre-device": DEVICE, "ota-required-cache": "0",
+                "post-build": post.build[0], "post-build-incremental": post.build_incremental,
+                "post-security-patch-level": post.security_patch_level,
+                "post-timestamp": str(post.timestamp), "post-sdk-level": post.sdk_level}
+    exact(proto.property_files, {"ota-property-files", "ota-streaming-property-files"},
+          "Wrong streaming metadata")
+    expected.update({k: v.strip() for k, v in proto.property_files.items()})
+    require(legacy == expected and proto.required_cache == 0, "Conflicting OTA metadata")
+
+
+def stored_location(archive, name):
+    info = archive.getinfo(name)
+    require(info.compress_type == zipfile.ZIP_STORED and info.file_size == info.compress_size,
+            "OTA streaming entry is compressed")
+    archive.fp.seek(info.header_offset)
+    header = archive.fp.read(30)
+    require(header.startswith(b"PK\x03\x04"), "Bad ZIP local header")
+    path_size, extra_size = struct.unpack_from("<HH", header, 26)
+    require(archive.fp.read(path_size) == name.encode(), "Wrong local entry name")
+    return info.header_offset + 30 + path_size + extra_size, info.file_size
+
+
+def verify_signatures(tools, certificate, package, offset):
+    require(certificate.is_file() and not certificate.is_symlink() and
+            certificate.name.endswith(".x509.pem"),
+            "Expected a trusted public OTA certificate")
+    command = [tools / "check_ota_package_signature", certificate, package]
+    out = run(command)
+    require(b"Whole package signature VERIFIED" in out and b"Payload signatures VERIFIED" in out,
+            "Missing signature verification result")
+    # Only change the scratch copy. The original remains read-only.
+    with tempfile.TemporaryDirectory() as tmp:
+        damaged = Path(tmp) / "corrupt.zip"
+        shutil.copyfile(package, damaged)
+        with damaged.open("r+b") as clone:
+            clone.seek(offset)
+            one = clone.read(1)
+            clone.seek(offset)
+            clone.write(bytes([one[0] ^ 1]))
+        run([*command[:-1], damaged], expect_rejection=True)
+
+
+def certificate_fingerprint(certificate):
+    # Ask OpenSSL for the DER certificate digest only.
+    openssl = shutil.which("openssl")
+    require(openssl is not None, "OpenSSL not found")
+    result = run([Path(openssl), "x509", "-in", certificate, "-noout", "-sha256", "-fingerprint"])
+    digest = result.strip().partition(b"=")[2].replace(b":", b"").lower()
+    require(re.fullmatch(b"[a-f0-9]{64}", digest), "Bad certificate fingerprint")
+    return digest.decode()
+
+
+def parse_payload(archive, cls):
+    with archive.open(PAYLOAD) as payload:
+        header = payload.read(HEADER.size)
+        magic, version, length, siglen = HEADER.unpack(header)
+        require(magic == b"CrAU" and version == 2 and 0 < length <= 64 * CHUNK and siglen,
+                "Expected a signed v2 payload")
+        metadata = header + payload.read(length)
+        require(len(metadata) == HEADER.size + length, "Truncated manifest")
+        digest = hashlib.sha256(metadata)
+        props = {"METADATA_SIZE": str(len(metadata)),
+                 "METADATA_HASH": base64.b64encode(digest.digest()).decode()}
+        for data in iter(lambda: payload.read(CHUNK), b""):
+            digest.update(data)
+    size = archive.getinfo(PAYLOAD).file_size
+    props.update(FILE_SIZE=str(size), FILE_HASH=base64.b64encode(digest.digest()).decode())
+    require(properties(small(archive, PROPERTIES)) == props, "Payload properties mismatch")
+    manifest = cls.FromString(metadata[HEADER.size:])
+    begin = len(metadata) + siglen
+    require(manifest.IsInitialized() and manifest.signatures_size > 0 and
+            begin + manifest.signatures_offset + manifest.signatures_size == size,
+            "Invalid payload signature boundaries")
+    return manifest, begin, digest.hexdigest()
+
+
+def verify_manifest(manifest, images):
+    require(manifest.block_size == 4096 and manifest.minor_version == 0 and
+            not manifest.partial_update, "Unsupported payload format")
+    exact((p.partition_name for p in manifest.partitions), CAPACITY,
+          "Payload targets unapproved or incomplete partition set")
+    dynamic = manifest.dynamic_partition_metadata
+    require(not dynamic.snapshot_enabled and not dynamic.vabc_enabled and
+            len(dynamic.groups) == 1 and dynamic.groups[0].name == GROUP and
+            dynamic.groups[0].size == GROUP_SIZE, "Wrong dynamic partition group")
+    exact(dynamic.groups[0].partition_names, LOGICAL, "Unexpected dynamic partition")
+    for entry in manifest.partitions:
+        target = images[entry.partition_name]
+        info = entry.new_partition_info
+        require(not entry.HasField("old_partition_info") and entry.operations and
+                info.size == target["bytes"] and info.hash.hex() == target["sha256"],
+                "Payload partition differs from target-files")
+
+
+def verify_offsets(archive, names, legacy, metadata_extent):
+    fields = [PAYLOAD, PROPERTIES, METADATA, METADATA + ".pb"]
+    fields.extend(p for p in ("apex_info.pb", "care_map.pb", "care_map.txt", "compatibility.zip")
+                  if p in names)
+    expected = {Path(p).name: stored_location(archive, p) for p in fields}
+    for key in ("ota-streaming-property-files", "ota-property-files"):
+        if key == "ota-property-files":
+            expected["payload_metadata.bin"] = expected[PAYLOAD][0], metadata_extent
+        exact(legacy[key].split(","), {f"{n}:{o}:{s}" for n, (o, s) in expected.items()},
+              "Incorrect OTA streaming offsets")
+
+
+def reconstruct(tools, package, offset, images):
+    with tempfile.TemporaryDirectory() as tmp:
+        run([tools / "ota_extractor", f"--payload={package}", f"--payload_offset={offset}",
+             f"--output_dir={tmp}", "--single_thread"])
+        root = Path(tmp)
+        exact((p.name for p in root.iterdir()), {p + ".img" for p in images},
+              "Unexpected reconstructed image set")
+        for part, info in images.items():
+            image = root / f"{part}.img"
+            require(image.stat().st_size == info["bytes"] and sha256(image) == info["sha256"],
+                    "Reconstructed image hash mismatch")
+
+
+def crosscheck_reports(images, boot_file, partition_file):
+    """Bind candidate bytes to the complete D5 boot and AVB/LP reports."""
+    hashes = {"boot": sha256(boot_file), "partitions": sha256(partition_file)}
+    boot = json.loads(boot_file.read_bytes())
+    partitions = json.loads(partition_file.read_bytes())
+    require(partitions["scope"] == "avb-and-super" and partitions["verified_chain"] is True and
+            partitions["lp"] and partitions["images"].keys() == CAPACITY.keys(),
+            "Incomplete partition verification")
+    for name, target in images.items():
+        image = partitions["images"][name]
+        attr = "expanded_sha256" if name in LOGICAL else "sha256"
+        require(image[attr] == target["sha256"] and image["expanded_bytes"] == target["bytes"],
+                "AVB/LP report differs from target-files")
+        if name in {"boot", "recovery", "dtbo"}:
+            require(boot[name]["sha256"] == target["sha256"] and boot[name]["bytes"] == target["bytes"],
+                    "Boot report differs from target-files")
+    return hashes
+
+
+def verify_ota(package, certificate, tools, top, images, system):
+    ota_hash = sha256(package)
+    checksum = package.with_name(package.name + ".sha256sum")
+    if checksum.exists():
+        require(checksum.read_text().split() == [ota_hash, package.name], "Wrong bacon checksum")
+    with zipfile.ZipFile(package) as archive:
+        names = unique_entries(archive)
+        require(not any(p.startswith("secondary/") or p.endswith(("/update-binary", "/updater-script"))
+                        for p in names), "Unexpected extra installer")
+        offset, _ = stored_location(archive, PAYLOAD)
+        verify_signatures(tools, certificate, package, offset)
+        ota_class, manifest_class = schemas(top, tools)
+        legacy = properties(small(archive, METADATA))
+        proto = ota_class.FromString(small(archive, METADATA + ".pb"))
+        ota_metadata(legacy, proto, system)
+        manifest, extent, payload_hash = parse_payload(archive, manifest_class)
+        verify_offsets(archive, names, legacy, extent)
+        verify_manifest(manifest, images)
+        reconstruct(tools, package, offset, images)
+    require(sha256(package) == ota_hash, "OTA changed during verification")
+    return {"sha256": ota_hash, "bacon_checksum_checked": checksum.exists(),
+            "certificate_sha256": certificate_fingerprint(certificate), "zip_signature_verified": True,
+            "payload_and_metadata_signatures_verified": True, "damaged_copy_rejected": True,
+            "pre_device": DEVICE, "type": "AB", "payload_sha256": payload_hash,
+            "verified_partitions": sorted(images), "reconstructed_images_verified": True}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target-files", type=Path, required=True)
+    parser.add_argument("--ota", type=Path)
+    parser.add_argument("--certificate", type=Path, help="independently trusted public *.x509.pem")
+    parser.add_argument("--host-bin", type=Path, default=Path("out/host/linux-x86/bin"))
+    parser.add_argument("--top", type=Path, default=Path("."))
+    parser.add_argument("--boot-report", type=Path, help="JSON produced by boot.py")
+    parser.add_argument("--partition-report", type=Path, help="full JSON produced by partitions.py")
+    args = parser.parse_args()
+    if bool(args.ota) != bool(args.certificate):
+        parser.error("Pass --ota and --certificate together")
+    if bool(args.boot_report) != bool(args.partition_report):
+        parser.error("Pass --boot-report and --partition-report together")
+    tools = args.host_bin.resolve()
+    target_hash = sha256(args.target_files)
+    with zipfile.ZipFile(args.target_files) as archive:
+        system = target_metadata(archive, unique_entries(archive))
+        images = target_images(archive, set(archive.namelist()), tools)
+    summary = {"device": DEVICE, "model": MODEL, "target_files_sha256": target_hash,
+               "images": images, "scope": "target-files-only", "ota": None,
+               "matched_report_hashes": None}
+    if args.boot_report:
+        summary["matched_report_hashes"] = crosscheck_reports(
+            images, args.boot_report, args.partition_report)
+    if args.ota:
+        summary["ota"] = verify_ota(args.ota, args.certificate, tools, args.top.resolve(), images, system)
+        summary["scope"] = "target-files-and-full-ota"
+    require(sha256(args.target_files) == target_hash, "Target files changed during verification")
+    print(json.dumps(summary, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except InvalidPackage as error:
+        sys.exit(str(error))
+    except Exception as error:
+        # Do not include machine-specific paths or metadata in build logs.
+        sys.exit(f"Package inspection failed ({type(error).__name__})")

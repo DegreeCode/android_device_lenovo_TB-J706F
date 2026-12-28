@@ -1,0 +1,278 @@
+{
+  "bases": [
+    {
+      "bytes": 54818,
+      "name": "apq8016-sbc",
+      "sha256": "e27f78238908d6312649013bd709b0d85b726f748273ec2cca0de7f63dcadae9"
+    },
+    {
+      "bytes": 33416,
+      "name": "apq8096-db820c",
+      "sha256": "cdf52e6d71fc955e170c319f7579cba660b24fce22ebe3ad04dda62e977606cf"
+    },
+    {
+      "bytes": 4065,
+      "name": "ipq8074-hk01",
+      "sha256": "c870adec605c0109630d34f4f5207655c09bdb58f382278f5891587faa8955c6"
+    },
+    {
+      "bytes": 46749,
+      "name": "msm8916-mtp",
+      "sha256": "75df380a33f37803e360c7c25f181ae57a4dacdd6e1e22061470edbef0f76b97"
+    },
+    {
+      "bytes": 5306,
+      "name": "msm8992-bullhead-rev-101",
+      "sha256": "daac83fa3cf8e5ca0bc4a387cb830dd3021151197f9d60ea438c53ac546dd640"
+    },
+    {
+      "bytes": 4753,
+      "name": "msm8994-angler-rev-101",
+      "sha256": "aef4a1c033c98c54dfc3dbe54d18c13babe7573eb6aa04862ee7af1070832151"
+    },
+    {
+      "bytes": 27476,
+      "name": "msm8996-mtp",
+      "sha256": "772d4d1d2e5261bdc6dd49df09b0625429052e3420e87fbcc4a9caf89033ee85"
+    },
+    {
+      "bytes": 386424,
+      "name": "qcs410",
+      "sha256": "cf6de3b4cb302b4d7bf11f47b043446715e0bda8475d99417dc8b8f878a8f51d"
+    },
+    {
+      "bytes": 392644,
+      "name": "qcs610",
+      "sha256": "a538ad060f8927b22cb9da1de8eaadff7e6e6219e90971dfed087c16a0732cc2"
+    },
+    {
+      "bytes": 356256,
+      "name": "sa6155",
+      "sha256": "76e01856ffeae5cd8b4cc789f9e9578c048bb947a62b7731f6bf4ad96da61b73"
+    },
+    {
+      "bytes": 370251,
+      "name": "sa6155p",
+      "sha256": "370c2b0995e65598c0e0af5c23e8f09a6e3ef30aa9f8819b139add5d2a5e0cfc"
+    },
+    {
+      "bytes": 400337,
+      "name": "sdmmagpie",
+      "sha256": "63bcc5b58c1ce4f4cc30dfa49a8159468a43ce09690715a730ccda27df0cdc90"
+    },
+    {
+      "bytes": 400385,
+      "name": "sdmmagpiep",
+      "sha256": "c1744f674939b5bd50de0204750e07fa315eb1948ddbd3808b2ab27112ca9f98"
+    },
+    {
+      "bytes": 392679,
+      "name": "sm6150",
+      "sha256": "0c0b0e704fd34655e701ed448811f4f41a737585afd265ce4fc2be7a05b8a1c4"
+    },
+    {
+      "bytes": 392683,
+      "name": "sm6150p",
+      "sha256": "a25ef4623947a8da8dffba9de1a1a5a43174899ae018a6e7431d4f7cb6a613d6"
+    }
+  ],
+  "build_sources": {
+    "build/make/core/Makefile": {
+      "commit": "90d006387398ae6899145e6531a304500cfa0f70",
+      "sha256": "9eb413b3ac0eea5f111698495c8ea8d9631f76f5e6f5a8fe99647ee17d071be2"
+    },
+    "external/dtc/Android.bp": {
+      "commit": "c1197f56b8f468effbbf5e79feae353c4280e2ea",
+      "sha256": "be95d0fee4520f00206f6ef298dfab8de96962ae3f19419224975f241d4d211d"
+    },
+    "external/dtc/Makefile": {
+      "commit": "c1197f56b8f468effbbf5e79feae353c4280e2ea",
+      "sha256": "ae57d10f83b5a51589be8ea6c28ee5f974500b81c79ed3ce26e4945faddfa19b"
+    },
+    "vendor/lineage/build/tasks/dt_image.mk": {
+      "commit": "4c5fba151106107e7c34f9f58192a844459ee3a8",
+      "sha256": "9fc53f6fe83597e4ec261fbb41f1b1056252b4a1e1911f2e934c8b092bbffe22"
+    },
+    "vendor/lineage/build/tasks/kernel.mk": {
+      "commit": "4c5fba151106107e7c34f9f58192a844459ee3a8",
+      "sha256": "5cf1f40c4c55c33e9ef73a89f46c3a9995f986588974f94ce642959eb63c42dc"
+    },
+    "vendor/lineage/config/BoardConfigKernel.mk": {
+      "commit": "4c5fba151106107e7c34f9f58192a844459ee3a8",
+      "sha256": "cb9283da7ba407e565bdddb0e13326833cd80309306dabab918aa08bf28f8c74"
+    }
+  },
+  "core": [
+    "sdmmagpie",
+    "sdmmagpiep",
+    "sm6150",
+    "sm6150p"
+  ],
+  "overlays": [
+    {
+      "bytes": 160104,
+      "name": "sm6150-usbc-minidp-idp-overlay",
+      "sha256": "f7cab13055783407c00fc79b7956ad01ccc9ee710f5d5b9ffa58c70a0e7b8b80"
+    },
+    {
+      "bytes": 14892,
+      "name": "sm6150-rumi-overlay",
+      "sha256": "681669d3095adb1e1e8fee4d72034fbdc35389426fb2cac46d37a1c8e2006d78"
+    },
+    {
+      "bytes": 154395,
+      "name": "sdmmagpiep-qrd-overlay",
+      "sha256": "5fb4a28172e1bd832ba208d41ce0e0e3f39355a173c85b18a118f2a1210741a4"
+    },
+    {
+      "bytes": 159751,
+      "name": "sm6150p-idp-overlay",
+      "sha256": "58010fdd4b817d21c03b875b51e7b775ca4ffbd194ba52892a5919b2fe153cfb"
+    },
+    {
+      "bytes": 204961,
+      "name": "sdmmagpiep-idp-overlay",
+      "sha256": "8ab58fa53f579f70c4f1d25dc402ff451f4f98286875a29766abc614d5aea398"
+    },
+    {
+      "bytes": 14749,
+      "name": "sdmmagpie-rumi-overlay",
+      "sha256": "b99fb3e4a1d1f018582ce9f5cf03876bc2aad18e9777e7de257f35bc8e518f46"
+    },
+    {
+      "bytes": 204957,
+      "name": "sdmmagpie-idp-overlay",
+      "sha256": "d649c9f4bffc05055119c10849fb9cb93c6b202a9caef8e1d491334de99cb311"
+    },
+    {
+      "bytes": 33450,
+      "name": "sa6155-adp-star-overlay",
+      "sha256": "fbd39b4ceb2725fdf32b112caa0c191fa96876fd21a99ab8d3f2e4a486cded80"
+    },
+    {
+      "bytes": 33589,
+      "name": "sa6155p-v2-adp-air-overlay",
+      "sha256": "640fdd0472499fa5cdf603bc4176f6f2a1a60217393de0d109b0c9b96939a838"
+    },
+    {
+      "bytes": 160156,
+      "name": "prairie-iot-idp-overlay",
+      "sha256": "7dbbde94e2ca816ad032b96b2155ea9aa67f74739b41fcc9c05abf0ee5d50f5f"
+    },
+    {
+      "bytes": 151809,
+      "name": "qcs410-iot-overlay",
+      "sha256": "f719cfb30d4bd48737763afc52a38e245d57a9d9b53a158676a69425c5f030c4"
+    },
+    {
+      "bytes": 159751,
+      "name": "sm6150-idp-overlay",
+      "sha256": "00d274370682b3ee52fc083492b1ad95b968b18500b88cd4e81185c8881efaf5"
+    },
+    {
+      "bytes": 159922,
+      "name": "sm6150-usbc-idp-overlay",
+      "sha256": "7f38f24739ec70a4ff84a75b9a07bd609ced8a83343b7dba2e0ca3662d9a8244"
+    },
+    {
+      "bytes": 118232,
+      "name": "sm6150p-qrd-overlay",
+      "sha256": "3633c71d4dfd0cb8d9280ba7039368fcb3d5e13267818690e4bfa4cccf4baad5"
+    },
+    {
+      "bytes": 33225,
+      "name": "sa6155p-adp-air-overlay",
+      "sha256": "0956febd426ee846a2c2f4ea61081407b8feb6236351a6710121859714d58f88"
+    },
+    {
+      "bytes": 162135,
+      "name": "sdmmagpiep-atp-overlay",
+      "sha256": "f5c704ccceb99ac7432ef809c6307f0a3fdfc0316fcb630de4b74b49ecf7ae66"
+    },
+    {
+      "bytes": 151809,
+      "name": "qcs610-iot-overlay",
+      "sha256": "65b3471904a30e0d95c8c29d243fb94205b3e940a76ed11f75fc5da96a9d99f1"
+    },
+    {
+      "bytes": 33466,
+      "name": "sa6155p-v2-adp-star-overlay",
+      "sha256": "f9cb1377d15c67c44250f24e3c93eb45bed4539dc1006afcebf3a39cc53a4447"
+    },
+    {
+      "bytes": 72,
+      "name": "sdmmagpie-external-codec-idp-overlay",
+      "sha256": "4ee48e5ae650ede0b5a3548a1fd60e8aea0e71750ea43f8276ceafcd7cb091e0"
+    },
+    {
+      "bytes": 33217,
+      "name": "sa6155-adp-air-overlay",
+      "sha256": "6c873321d92e6bea6e07965f96e9484b955b8f8917b1da2fa5ace5fcb45c3d61"
+    },
+    {
+      "bytes": 187037,
+      "name": "sdmmagpie-qrd-overlay",
+      "sha256": "31f667367179b25bfe607996f79537ab3409323ae821e473bccc8375f427b2fe"
+    },
+    {
+      "bytes": 153992,
+      "name": "qcs610-ipc-overlay",
+      "sha256": "524c62126b13d8f39d071630adf5545a8c4f62057fac3bc33f00463b1effed16"
+    },
+    {
+      "bytes": 205137,
+      "name": "sdmmagpie-dual-display-idp-overlay",
+      "sha256": "f0f72fee8f995c9506d0a7cccc82589b1cd3c605a82e590448cb8b4505e6cd27"
+    },
+    {
+      "bytes": 171695,
+      "name": "sm6150-external-codec-idp-overlay",
+      "sha256": "c29e1cea275d36bd2bcc55748276ac805ba67e891cf6d1ddabe780b4b46a4466"
+    },
+    {
+      "bytes": 200953,
+      "name": "sdmmagpie-atp-overlay",
+      "sha256": "f32cbaf39175f57957e420b0160c5e2a0ba2d52a48daa4705de2e9bf27d1f332"
+    },
+    {
+      "bytes": 160485,
+      "name": "prairie-iot-usbc-minidp-idp-overlay",
+      "sha256": "eef79c49cdfa85ceebd1c565f927f835aa229629ba075643a5df5b52daec0839"
+    },
+    {
+      "bytes": 205092,
+      "name": "sdmmagpie-usbc-idp-overlay",
+      "sha256": "e6d38ba81b7175cc74274d328ef631ce28aa64b4969a6ce8e63dac1361460c7d"
+    },
+    {
+      "bytes": 145671,
+      "name": "sm6150-qrd-overlay",
+      "sha256": "c25be219ce784daa38b0c6b83ad8f3d020dbc4154c58b15d945d64473b463adb"
+    },
+    {
+      "bytes": 172076,
+      "name": "prairie-iot-external-codec-idp-overlay",
+      "sha256": "ea4738901475391ade014abf9efd5e27ed9528149a8858552b06af24bdc7bf7e"
+    },
+    {
+      "bytes": 33466,
+      "name": "sa6155p-adp-star-overlay",
+      "sha256": "0b411c9786c109b15dface362861e5bf29c8052969be46127cf84de182ea1126"
+    },
+    {
+      "bytes": 161166,
+      "name": "sm6150-cmd-mode-display-idp-overlay",
+      "sha256": "2955cc43c1015980c36076ea69db4e3546e11a6c8911d31663801ae726f786de"
+    },
+    {
+      "bytes": 160303,
+      "name": "prairie-iot-usbc-idp-overlay",
+      "sha256": "096f8e17a271b01305f9fde8e9eaa980798dc5969e0ff40de1a251495b3af5bc"
+    }
+  ],
+  "revision": "62766fe6e05a3a7be9863af3fe8b10907804f83df1d7b8e2949feacf5f8eca4a",
+  "row_base_sha256": "71cf8c641c46fd5f93c5e096f7ccaf65b0470290b178e747c47dcca90968f231",
+  "row_py": "b8ade3a2529e766edd6671c5562ee5f8d318257e579b982b2c4e8db1c0935cb1",
+  "rtic_excluded": "f07d64e81e00147f1e06e3a0f28723485e62c4c872491626b915c9ecc08b8e4e",
+  "table_sha256": "9721870dca335e42c93365371e98c54d38dea2dcc0fe9865a09694b79a55c43a"
+}
