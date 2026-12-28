@@ -33,6 +33,7 @@ PROPS = (b"ro.build.user=builder\nro.build.host=builder\nro.product.vendor.devic
          b"ro.product.vendor.model=Lenovo TB-J706F\nro.build.version.sdk=37\n"
          b"ro.build.type=userdebug\nro.build.ab_update=true\n")
 ELF = b"\x7fELF\x02\x01" + bytes(12) + b"\xb7\0"
+SG_HAL = ELF + b"UFS query ioctl failed"
 
 
 def pad(data, unit=4096):
@@ -48,15 +49,20 @@ def entry(name, data=b"", mode=stat.S_IFREG | 0o644):
 TRAILER = entry(b"TRAILER!!!", mode=0)
 
 
-def ramdisk(recovery=False, extra=b"", props=PROPS, bad_mount=False):
+def ramdisk(recovery=False, extra=b"", props=PROPS, bad_mount=False, hal=SG_HAL, rc=None):
     name = "recovery.fstab" if recovery else "fstab.qcom"
     mounts = (ROOT / "rootdir/etc" / name).read_bytes()
     if bad_mount:
         mounts = mounts.replace(b"slotselect", b"defaults")
     if recovery:
+        if rc is None:
+            rc = (ROOT / "rootdir/etc/init.recovery.qcom.rc").read_bytes()
         items = (entry(b"init", b"/system/bin/init", stat.S_IFLNK | 0o777)
                  + entry(b"system/bin/init", ELF, 0o100755)
                  + entry(b"system/bin/recovery", ELF, 0o100755)
+                 + entry(b"init.recovery.qcom.rc", rc)
+                 + entry(b"system/etc/init/hw/init.rc", b"import /init.recovery.${ro.hardware}.rc\n")
+                 + entry(b"system/bin/hw/android.hardware.boot-service.qti.recovery", hal, 0o100755)
                  + entry(b"system/etc/recovery.fstab", mounts) + entry(b"prop.default", props))
     else:
         directory = entry(b"dev", mode=stat.S_IFDIR | 0o755)
@@ -216,6 +222,13 @@ class BootChecks(unittest.TestCase):
             self.assertEqual(result["compression"], "xz-crc32")
             with self.assertRaises(boot.Invalid):
                 boot.check_ramdisk(ramdisk(recovery, bad_mount=True), recovery, None)
+
+    def test_recovery_boot_control(self):
+        for hal in (ELF, ELF + b"could not find the ufs-bsg dev", SG_HAL + b"could not find the ufs-bsg dev"):
+            with self.subTest(hal=hal), self.assertRaisesRegex(boot.Invalid, "CAF SG"):
+                boot.check_ramdisk(ramdisk(True, hal=hal), True, None)
+        with self.assertRaisesRegex(boot.Invalid, "bootdevice"):
+            boot.check_ramdisk(ramdisk(True, rc=b"on init\n"), True, None)
 
     def test_reject_foreign_model_and_host(self):
         for old in (b"J706F", b"TB-J706F", b"userdebug", b"builder"):

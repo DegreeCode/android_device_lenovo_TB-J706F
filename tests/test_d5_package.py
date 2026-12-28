@@ -51,6 +51,7 @@ def synthetic_target():
         data[f"{part.upper()}/etc/build.prop"] = properties({
             f"ro.product.{part}.device": "J706F", f"ro.product.{part}.model": "Lenovo TB-J706F",
         })
+    data["VENDOR/etc/build.prop"] += "ro.vendor.build.security_patch=2023-08-05\n"
     for p in pkg.CAPACITY:
         data[f"IMAGES/{p}.img"] = p.encode().ljust(4096, b"\0")
     return data
@@ -104,6 +105,12 @@ class PackageTest(unittest.TestCase):
         with self.assertRaisesRegex(pkg.InvalidPackage, "model"):
             self.inspect()
 
+    def test_wrong_vendor_patch(self):
+        key = "VENDOR/etc/build.prop"
+        self.data[key] = self.data[key].replace("2023-08-05", "2026-01-01")
+        with self.assertRaisesRegex(pkg.InvalidPackage, "vendor SPL"):
+            self.inspect()
+
     def test_partition_allowlist(self):
         images = self.inspect()
         for field in ("persist", "modem", "userdata", "super", "boot_a", "vbmeta"):
@@ -140,17 +147,32 @@ class PackageTest(unittest.TestCase):
         images = self.inspect()
         partition_file = self.folder / "partitions.json"
         boot_file = self.folder / "boot.json"
-        boot_file.write_text(json.dumps({name: images[name] for name in ("boot", "recovery", "dtbo")}))
+        system = pkg.properties(self.data["SYSTEM/build.prop"].encode())
+        boot = {name: dict(images[name], os_version=[17, 0, 0], patch_month="2026-01")
+                for name in ("boot", "recovery", "dtbo")}
+        boot_file.write_text(json.dumps(boot))
         report = {"scope": "avb-and-super", "lp": {"expanded_bytes": 12884901888},
                   "verified_chain": True, "images": {name: dict(image, expanded_bytes=image["bytes"],
                   expanded_sha256=image["sha256"]) for name, image in images.items()}}
+        report["images"]["vbmeta"]["rollback_index"] = 0
+        report["images"]["vbmeta_system"]["rollback_index"] = 1691193600
         partition_file.write_text(json.dumps(report))
-        self.assertEqual(set(pkg.crosscheck_reports(images, boot_file, partition_file)),
+        self.assertEqual(set(pkg.crosscheck_reports(images, boot_file, partition_file, system)),
                          {"boot", "partitions"})
+        for index in (0, 1796083200):
+            report["images"]["vbmeta_system"]["rollback_index"] = index
+            partition_file.write_text(json.dumps(report))
+            with self.assertRaisesRegex(pkg.InvalidPackage, "rollback index"):
+                pkg.crosscheck_reports(images, boot_file, partition_file, system)
+        report["images"]["vbmeta_system"]["rollback_index"] = 1691193600
+        partition_file.write_text(json.dumps(report))
+        with self.assertRaisesRegex(pkg.InvalidPackage, "Boot metadata"):
+            pkg.crosscheck_reports(images, boot_file, partition_file,
+                                   {"ro.build.version.security_patch": "2023-08-05"})
         report["images"]["vendor"]["expanded_sha256"] = "changed"
         partition_file.write_text(json.dumps(report))
         with self.assertRaisesRegex(pkg.InvalidPackage, "AVB/LP report"):
-            pkg.crosscheck_reports(images, boot_file, partition_file)
+            pkg.crosscheck_reports(images, boot_file, partition_file, system)
 
     def test_ota_metadata(self):
         system = pkg.properties(self.data["SYSTEM/build.prop"].encode())

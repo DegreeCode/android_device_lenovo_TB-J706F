@@ -10,6 +10,18 @@ Development builds pin the `vbmeta_system` rollback index to S630601 ROW
 (`1691193600`). This index cannot distinguish older builds with the same
 value. It does not reset device counters or guarantee stock boot after relocking.
 
+Keep a separate copy of the original S630601 ROW service ZIP. Check its
+SHA-256 before testing. Optionally pass `--images DIR` for the nine original
+unpacked OS images, including the four reconstructed logical images.
+
+```bash
+python3 -IB device/lenovo/J706F/tools/d5/stock.py "$ROW_ZIP"
+```
+
+This checks files only. It cannot establish the tablet's original region,
+slot state, stored rollback counters or access to encrypted data. Never
+relock with modified images installed. Expect data loss on relocking.
+
 ## Kernel inputs
 
 Use the paired revisions from
@@ -83,6 +95,13 @@ after the Android build, run the same verifier without `--kernel-only`.
 m bootimage recoveryimage dtboimage vendorimage
 bash "$device/tools/d5/verify_boot.sh" "$config" "$ref/image-report"
 ```
+
+The image check looks for the CAF SCSI generic implementation in both
+boot control services and checks the recovery bootdevice link rule.
+Only a hardware test can confirm a slot change. For full AVB validation,
+pass `--system-rollback 1691193600` to `partitions.py` independently of
+the Android security patch date. Give `package.py` both the boot and
+partition reports to check the final images against these settings.
 
 The ROW image build was tested with Revanta .23. Verify the full product
 with .25, including ART, APEX, SELinux and VINTF, before device testing.

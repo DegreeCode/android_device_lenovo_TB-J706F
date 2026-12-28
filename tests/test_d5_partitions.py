@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location(
     "partitions", Path(__file__).resolve().parents[1] / "tools/d5/partitions.py")
@@ -51,6 +52,15 @@ class PartitionTest(unittest.TestCase):
         self.compact = compact_fixture()
         self.sizes = {base + "_" + slot: 4096 for base in part.LOGICAL for slot in "ab"}
         self.layout = part.lp_layout(self.compact, self.sizes)
+
+    def test_full_audit_rejects_non_row_index(self):
+        args = SimpleNamespace(avbtool=None, boot_only=False, root_key_sha256="a" * 64,
+                               system_key_sha256="b" * 64)
+        with patch.object(part, "load_avbtool"):
+            for index in (None, 0, 1691193599, 1796083200):
+                args.system_rollback = index
+                with self.subTest(index=index), self.assertRaisesRegex(part.Invalid, "S630601"):
+                    part.audit(args)
 
     def test_compact_and_packed_metadata(self):
         geometry = self.compact[:4096]

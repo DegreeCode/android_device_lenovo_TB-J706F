@@ -68,6 +68,12 @@ PRODUCT_PACKAGES += \
 PRODUCT_VENDOR_PROPERTIES += ro.hardware.egl=adreno ro.hardware.vulkan=adreno
 
 $(call inherit-product, hardware/qcom-caf/common/common.mk)
+# Select the SG path used by the ROW recovery. Retain CAF's AIDL HAL and
+# partition list. Verify the installed Android and recovery binaries.
+$(call soong_config_set_bool,QTI_GPT_UTILS,USE_BSG_FRAMEWORK,false)
+PRODUCT_COPY_FILES += \
+    device/lenovo/J706F/rootdir/etc/init.recovery.qcom.rc:$(TARGET_COPY_OUT_RECOVERY)/root/init.recovery.qcom.rc
+
 $(call inherit-product, device/lenovo/J706F/configs/security/security.mk)
 $(call inherit-product, device/lenovo/J706F/configs/power/power.mk)
 $(call inherit-product, device/lenovo/J706F/configs/wifi/wifi.mk)

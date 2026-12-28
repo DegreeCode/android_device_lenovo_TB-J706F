@@ -114,7 +114,9 @@ def target_metadata(archive, names):
 
     for part in ("product", "vendor"):
         fields = {f"ro.product.{part}.device": DEVICE, f"ro.product.{part}.model": MODEL}
-        require(build_props(part.upper(), fields) == fields, "Wrong device or model")
+        if part == "vendor":
+            fields["ro.vendor.build.security_patch"] = "2023-08-05"
+        require(build_props(part.upper(), fields) == fields, "Wrong device, model or ROW vendor SPL")
     keys = {"ro.build.version.sdk", "ro.build.version.incremental",
             "ro.build.version.security_patch", "ro.build.date.utc"}
     system = build_props("SYSTEM", keys)
@@ -319,7 +321,7 @@ def reconstruct(tools, package, offset, images):
                     "Reconstructed image hash mismatch")
 
 
-def crosscheck_reports(images, boot_file, partition_file):
+def crosscheck_reports(images, boot_file, partition_file, system):
     """Bind candidate bytes to the complete D5 boot and AVB/LP reports."""
     hashes = {"boot": sha256(boot_file), "partitions": sha256(partition_file)}
     boot = json.loads(boot_file.read_bytes())
@@ -327,6 +329,14 @@ def crosscheck_reports(images, boot_file, partition_file):
     require(partitions["scope"] == "avb-and-super" and partitions["verified_chain"] is True and
             partitions["lp"] and partitions["images"].keys() == CAPACITY.keys(),
             "Incomplete partition verification")
+    require(partitions["images"]["vbmeta"]["rollback_index"] == 0 and
+            partitions["images"]["vbmeta_system"]["rollback_index"] == 1691193600,
+            "Unexpected S630601 rollback index")
+    patch = system["ro.build.version.security_patch"]
+    for name in ("boot", "recovery"):
+        require(boot[name]["os_version"] == [17, 0, 0] and
+                boot[name]["patch_month"] == patch[:7],
+                "Boot metadata differs from Android 17 platform SPL")
     for name, target in images.items():
         image = partitions["images"][name]
         attr = "expanded_sha256" if name in LOGICAL else "sha256"
@@ -389,7 +399,7 @@ def main():
                "matched_report_hashes": None}
     if args.boot_report:
         summary["matched_report_hashes"] = crosscheck_reports(
-            images, args.boot_report, args.partition_report)
+            images, args.boot_report, args.partition_report, system)
     if args.ota:
         summary["ota"] = verify_ota(args.ota, args.certificate, tools, args.top.resolve(), images, system)
         summary["scope"] = "target-files-and-full-ota"

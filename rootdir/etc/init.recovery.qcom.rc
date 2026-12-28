@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Recovery imports this file independently of the vendor init scripts.
+on init
+    wait /dev/block/platform/soc/1d84000.ufshc
+    symlink /dev/block/platform/soc/1d84000.ufshc /dev/block/bootdevice

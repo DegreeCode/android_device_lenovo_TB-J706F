@@ -36,7 +36,7 @@ BLOCK = 4096
 SECTOR = 512
 SLOT_SIZE = 65536
 SLOTS = 3
-SYSTEM_INDEX_MIN = 1691193600  # ROW vbmeta_system, not a live rollback counter.
+ROW_SYSTEM_INDEX = 1691193600  # S630601 image value, independent of the platform SPL.
 
 
 class Invalid(ValueError):
@@ -367,8 +367,8 @@ def audit(args):
     else:
         require(all(re.fullmatch("[a-f0-9]{64}", x or "") for x in
                     [args.root_key_sha256, args.system_key_sha256]), "two trusted AVB key digests required")
-        require(args.system_rollback is not None and args.system_rollback >= SYSTEM_INDEX_MIN,
-                "expected system rollback index required")
+        require(args.system_rollback == ROW_SYSTEM_INDEX,
+                "expected the S630601 vbmeta_system rollback index")
         trust = {"vbmeta": (args.root_key_sha256, 0),
                  "vbmeta_system": (args.system_key_sha256, args.system_rollback)}
         names.extend([*LOGICAL, *META])
@@ -398,7 +398,7 @@ def main():
     parser.add_argument("--boot-only", action="store_true")
     parser.add_argument("--root-key-sha256")
     parser.add_argument("--system-key-sha256")
-    parser.add_argument("--system-rollback", type=int)
+    parser.add_argument("--system-rollback", type=int, help="S630601 vbmeta_system index (1691193600)")
     args = parser.parse_args()
     try:
         result = audit(args)

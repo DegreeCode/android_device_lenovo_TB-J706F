@@ -102,6 +102,18 @@ class LayoutTest(unittest.TestCase):
             self.assertRegex(init, rf"(?m)^on {stage}\n +mount_all /vendor/etc/fstab\.qcom --{arg}$")
         self.assertEqual(init.count("write /sys/kernel/boot_adsp/boot 1"), 1)
 
+    def test_boot_control_paths(self):
+        product = (TREE / "device.mk").read_text()
+        self.assertEqual(product.count("$(call soong_config_set_bool,QTI_GPT_UTILS,USE_BSG_FRAMEWORK,false)"), 1)
+        self.assertIn("init.recovery.qcom.rc:$(TARGET_COPY_OUT_RECOVERY)/root/init.recovery.qcom.rc", product)
+        ufs = "/dev/block/platform/soc/1d84000.ufshc"
+        for rc in ("init.qcom.rc", "init.recovery.qcom.rc"):
+            self.assertIn(f"symlink {ufs} /dev/block/bootdevice", (ROOTDIR / rc).read_text())
+        recovery = (ROOTDIR / "init.recovery.qcom.rc").read_text()
+        self.assertEqual([line.strip() for line in recovery.splitlines()
+                          if line.strip() and not line.startswith("#")],
+                         ["on init", f"wait {ufs}", f"symlink {ufs} /dev/block/bootdevice"])
+
     def test_product_and_manifest(self):
         self.assertEqual(fields("device.mk")["PRODUCT_SHIPPING_API_LEVEL"], "29")
         self.assertEqual(fields("BoardConfig.mk")["TARGET_BOARD_PLATFORM"], "sm6150")

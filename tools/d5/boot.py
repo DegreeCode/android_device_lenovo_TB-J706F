@@ -233,6 +233,15 @@ def check_props(data, recovery):
             require(props.get(key) == {want}, "unexpected product or variant")
 
 
+def check_boot_control(data):
+    # The pinned CAF implementation has separate BSG, SG and no-op builds.
+    # Require the diagnostic from the actual SG ioctl branch in both HALs.
+    require(data[:6] == b"\x7fELF\x02\x01" and data[18:20] == b"\xb7\0"
+            and b"UFS query ioctl failed" in data
+            and b"could not find the ufs-bsg dev" not in data,
+            "expected the ARM64 CAF SG boot control implementation")
+
+
 def check_ramdisk(data, recovery, lz4):
     codec, raw = decompress(data, lz4)
     entries = cpio(raw)
@@ -258,6 +267,15 @@ def check_ramdisk(data, recovery, lz4):
                 "recovery init symlink")
         executable(b"system/bin/init")
         executable(b"system/bin/recovery")
+        require(regular(b"init.recovery.qcom.rc") ==
+                (DEVICE / "rootdir/etc/init.recovery.qcom.rc").read_bytes(),
+                "recovery bootdevice setup differs from product")
+        require(b"import /init.recovery.${ro.hardware}.rc" in
+                regular(b"system/etc/init/hw/init.rc").splitlines(),
+                "missing device recovery init import")
+        service = b"system/bin/hw/android.hardware.boot-service.qti.recovery"
+        executable(service)
+        check_boot_control(regular(service))
         names, expected = (b"system/etc/recovery.fstab",), "recovery.fstab"
     else:
         executable(b"init")
@@ -335,6 +353,8 @@ def main():
     lz4 = Path("out/host/linux-x86/bin/lz4")
     lz4 = args.lz4 or (lz4 if lz4.is_file() else shutil.which("lz4"))
     try:
+        vendor_hal = args.product / "vendor/bin/hw/android.hardware.boot-service.qti"
+        check_boot_control(vendor_hal.read_bytes())
         if args.target_files:
             with tempfile.TemporaryDirectory() as tmp:
                 unpack_target(args.target_files, Path(tmp))
@@ -343,6 +363,7 @@ def main():
         else:
             report = inspect(args.product, kernel, dtb, args.unpack, lz4)
             report["scope"] = "product"
+        report["boot_control"] = {"sg_markers_verified": True, "live_switch_verified": False}
         text = json.dumps(report, indent=2, sort_keys=True)
         if args.json:
             with args.json.open("x", encoding="utf-8") as f:
