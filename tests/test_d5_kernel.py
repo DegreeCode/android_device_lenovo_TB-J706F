@@ -65,12 +65,17 @@ class D5KernelTest(unittest.TestCase):
         fixture = ("TARGET_KERNEL_CONFIG := vendor/pearl_a17_wifi-perf_defconfig\n"
                    f"include {mk}\n"
                    "all:\n\t@printf '%s\\n' $(J706F_KERNEL_RELEASE) $(KERNEL_CROSS_COMPILE) "
-                   "$(KERNEL_CLANG_TRIPLE) $(KERNEL_CC) $(TARGET_KERNEL_ADDITIONAL_FLAGS)\n")
+                   "$(KERNEL_CLANG_TRIPLE) $(KERNEL_CC) HEADERS_INSTALL $(TARGET_KERNEL_ADDITIONAL_FLAGS)\n")
         result = subprocess.run(["make", "--no-print-directory", "-rR", "-f", "-"],
                                 cwd=self.root, input=fixture, capture_output=True, text=True, check=True)
         args = result.stdout.splitlines()
         self.assertEqual(args.pop(0), "4.14.357-revanta.2026.12.25")
-        values = dict(item.split("=", 1) for item in args)
+        split = args.index("HEADERS_INSTALL")
+        values = dict(item.split("=", 1) for item in args[:split])
+        headers = dict(item.split("=", 1) for item in args[split + 1:])
+        for key in ("CC", "CLANG_TRIPLE"):
+            self.assertEqual(headers[key], values[key])
+        values.update(headers)
         for key, value in {"LLVM_IAS": "1", "AR": "llvm-ar", "NM": "llvm-nm", "LD": "ld.lld",
                            "CLANG_TRIPLE": "aarch64-linux-gnu-", "LOCALVERSION": "-revanta.2026.12.25",
                            "BUILD_NUMBER": "", "DTC_EXT": "", "DTC_FLAGS": "-@ -H epapr"}.items():

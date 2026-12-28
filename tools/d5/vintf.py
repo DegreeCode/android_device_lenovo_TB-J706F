@@ -179,6 +179,12 @@ def product_inputs(product, release, raw):
     return meta, maps
 
 
+def terminal_marker(output, marker):
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    verdicts = [line for line in lines if line in ("COMPATIBLE", "INCOMPATIBLE")]
+    return verdicts == [marker] and lines[-1] == marker
+
+
 def check_product(host, product, release, raw):
     meta, maps = product_inputs(product, release, raw)
     args = ["--check-compat"]
@@ -194,10 +200,10 @@ def check_product(host, product, release, raw):
         rc, out, err = run(host, "checkvintf", [*args, "--kernel", kernel])
         results[label] = {
             "exit": rc,
-            "compatible": rc == 0 and out.strip() == "COMPATIBLE",
+            "compatible": rc == 0 and terminal_marker(out, "COMPATIBLE"),
             "release_rejected": "Cannot parse content of" in err,
             "kernel_config_error": "Kernel config errors:" in err,
-            "incompatible": out.strip() == "INCOMPATIBLE",
+            "incompatible": terminal_marker(out, "INCOMPATIBLE"),
         }
     return results
 

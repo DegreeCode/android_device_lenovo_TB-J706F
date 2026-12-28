@@ -30,6 +30,7 @@ Set `ROW_DUMP` to the unpacked S630601 ROW firmware directory containing
 `vendor/build.prop` and the files in [proprietary-files.txt](proprietary-files.txt).
 Run the extractor once with Python 3.11 or newer. It requires an empty
 or absent `vendor/lenovo/J706F` directory. Run from the Android source root.
+Apply the Connectivity patches once to a clean checkout at `7c04d866538e`.
 
 ```bash
 device=device/lenovo/J706F
@@ -37,6 +38,8 @@ kit=kernel/lenovo/sm6150/scripts/tb-j706f
 python3 -B "$device/extract-files.py" "${ROW_DUMP:?}"
 python3 -B "$kit/toolchain.py" "$PWD/prebuilts/revanta" --profile a17
 install -Dm755 "$(command -v libdeflate-gzip)" prebuilts/revanta/tools/bin/libdeflate-gzip
+bash "$kit/lineage24/integrate.sh" packages/modules/Connectivity --check
+bash "$kit/lineage24/integrate.sh" packages/modules/Connectivity --apply
 export BUILD_USERNAME=builder BUILD_HOSTNAME=builder
 source build/envsetup.sh
 source vendor/lineage/vars/aosp_target_release
@@ -77,5 +80,5 @@ m bootimage recoveryimage dtboimage vendorimage
 bash "$device/tools/d5/verify_boot.sh" "$config" "$ref/image-report"
 ```
 
-The full Android product still requires the matching ART and Connectivity
-source changes, APEX and SELinux integration, VINTF checks and runtime tests.
+The ROW image build was tested with Revanta .23. Verify the full product
+with .25, including ART, APEX, SELinux and VINTF, before device testing.

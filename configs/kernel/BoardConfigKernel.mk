@@ -26,8 +26,11 @@ KERNEL_CLANG_TRIPLE := CLANG_TRIPLE=aarch64-linux-gnu-
 # An inherited BUILD_NUMBER appends "-ab..." to UTS_RELEASE alone.
 KERNEL_CC := CC=$(TARGET_KERNEL_CLANG_PATH)/bin/clang.real DTC_EXT=
 TARGET_KERNEL_LIBC_SYSROOT_USE := host
-# Keep the 4.14 scheduler UAPI from shadowing Bionic's userspace definition.
+# Soong's headers_install uses KERNEL_MAKE_FLAGS without the extra arguments
+# Lineage adds to Image.gz. Keep the compiler and target triple identical.
+# The MAKEFILES hook prevents 4.14 sched/types.h from shadowing Bionic.
 TARGET_KERNEL_ADDITIONAL_FLAGS += \
+    CC=$(TARGET_KERNEL_CLANG_PATH)/bin/clang.real $(KERNEL_CLANG_TRIPLE) \
     MAKEFILES=$(abspath $(DEVICE_PATH)/configs/kernel/android-uapi.mk) \
     CROSS_COMPILE_ARM32=$(J706F_KERNEL_TOOLS)/arm-linux-androideabi-4.9/bin/arm-linux-androideabi- \
     LLVM= LLVM_IAS=1 AR=llvm-ar NM=llvm-nm LD=ld.lld \

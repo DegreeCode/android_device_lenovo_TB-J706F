@@ -88,8 +88,9 @@ class VintfTest(unittest.TestCase):
 
     def test_product_always_passes_kernel_and_all_partitions(self):
         meta = self.fixture()
-        with patch.object(v, "run", side_effect=[(0, "COMPATIBLE", ""),
-                                                 (65, "INCOMPATIBLE", "Kernel config errors:")]) as run:
+        with patch.object(v, "run", side_effect=[
+                (0, "[INFO] Sysprop ro.product.first_api_level=29\nCOMPATIBLE\n", ""),
+                (65, "[INFO] Sysprop\nINCOMPATIBLE\n", "Kernel config errors:")]) as run:
             result = v.check_product(self.root, self.root, RELEASE, CONFIG)
         for call, value in zip(run.call_args_list, (v.BASE_VERSION, meta / "kernel_version.txt")):
             args = call.args[-1]
@@ -100,7 +101,15 @@ class VintfTest(unittest.TestCase):
                              {"/system", "/product", "/system_ext", "/vendor", "/odm", "/apex"})
         self.assertTrue(result["numeric"]["compatible"])
         self.assertFalse(result["actual"]["compatible"])
+        self.assertTrue(result["actual"]["incompatible"])
         self.assertTrue(result["actual"]["kernel_config_error"])
+
+    def test_product_rejects_ambiguous_verdicts(self):
+        self.fixture()
+        for output in ("", "INCOMPATIBLE\nCOMPATIBLE", "COMPATIBLE\nCOMPATIBLE", "COMPATIBLE\nlog"):
+            with self.subTest(output=output), patch.object(v, "run", return_value=(0, output, "")):
+                result = v.check_product(self.root, self.root, RELEASE, CONFIG)
+                self.assertFalse(result["actual"]["compatible"])
 
     def test_incomplete_inputs_are_not_compatible(self):
         meta = self.fixture()
