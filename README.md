@@ -128,6 +128,27 @@ pass `--system-rollback 1691193600` to `partitions.py` independently of
 the Android security patch date. Give `package.py` both the boot and
 partition reports to check the final images against these settings.
 
+### Checking two DTBO copies in target-files
+
+Use the final `IMAGES/dtbo.img` for the signed chain and OTA. When
+`PREBUILT_IMAGES/dtbo.img` has a different hash, run `package.py` with
+both reports and the matching Android source root. The checker requires
+the pinned avbtool, verifies each salted hash and compares the complete
+table, padding, properties and AVB layout. Only the salt, digest and
+their derived lengths may differ. Other conflicting images fail.
+
+Run these checks on a host with the Android tools, the full AVB report
+and the independently trusted OTA certificate. For the fault tests,
+use a target-files archive containing the differently salted pair.
+
+```bash
+python3 -IB "$device/tools/d5/package.py" --target-files "$target_files" \
+  --boot-report "$ref/image-report/boot.json" --partition-report "$ref/avb.json" \
+  --ota "$ota" --certificate "$ota_public_cert"
+python3 -IB "$device/tests/check_dtbo_pair.py" --target-files "$target_files" \
+  --partition-report "$ref/avb.json"
+```
+
 ## Platform checks
 
 Build the matching Android components on the same checkout. The HAL-only

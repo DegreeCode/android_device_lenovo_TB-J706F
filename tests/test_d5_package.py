@@ -77,12 +77,12 @@ class PackageTest(unittest.TestCase):
         self.data = synthetic_target()
         self.target = self.folder / "target.zip"
 
-    def inspect(self):
+    def inspect(self, **options):
         archive(self.target, self.data)
         with zipfile.ZipFile(self.target) as z:
             names = pkg.unique_entries(z)
             pkg.target_metadata(z, names)
-            return pkg.target_images(z, names, self.folder)
+            return pkg.target_images(z, names, self.folder, **options)
 
     def test_partition_set_tracks_device_makefile(self):
         text = (TREE / "device.mk").read_text().replace(chr(92) + "\n", " ")
@@ -98,6 +98,35 @@ class PackageTest(unittest.TestCase):
         self.data["PREBUILT_IMAGES/dtbo.img"] = b"mismatch"
         with self.assertRaisesRegex(pkg.InvalidPackage, "Conflicting"):
             self.inspect()
+
+    def test_dtbo_never_falls_back_to_prebuilt(self):
+        self.data["PREBUILT_IMAGES/dtbo.img"] = self.data.pop("IMAGES/dtbo.img")
+        with self.assertRaisesRegex(pkg.InvalidPackage, "Missing dtbo"):
+            self.inspect()
+
+    def test_dtbo_alias_requires_chain_and_retains_primary(self):
+        primary = self.data["IMAGES/dtbo.img"]
+        self.data["PREBUILT_IMAGES/dtbo.img"] = b"X" * len(primary)
+        with patch.dict(pkg.CAPACITY, dtbo=len(primary)), patch.object(pkg, "check_dtbo_alias") as check:
+            options = dict(avbtool=self.folder / "avbtool.py", partition_report=self.folder / "avb.json")
+            for key in options:
+                with self.assertRaisesRegex(pkg.InvalidPackage, "Conflicting dtbo"):
+                    self.inspect(**{key: options[key]})
+            check.assert_not_called()
+            check.return_value = {"difference": "avb-salt-and-digest"}
+            result = self.inspect(**options)["dtbo"]
+            check.assert_called_once()
+            self.assertEqual(result["alias_check"], check.return_value)
+            self.assertEqual(result["sha256"], hashlib.sha256(primary).hexdigest())
+            self.data["RADIO/dtbo.img"] = primary
+            with self.assertRaisesRegex(pkg.InvalidPackage, "Conflicting dtbo"):
+                self.inspect(**options)
+            check.assert_called_once()
+
+    def test_other_conflicts_stay_strict(self):
+        self.data["PREBUILT_IMAGES/boot.img"] = b"X" * len(self.data["IMAGES/boot.img"])
+        with self.assertRaisesRegex(pkg.InvalidPackage, "Conflicting boot"):
+            self.inspect(avbtool=self.folder / "avbtool.py", partition_report=self.folder / "avb.json")
 
     def test_wrong_model(self):
         key = "PRODUCT/etc/build.prop"

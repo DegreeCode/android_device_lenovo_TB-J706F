@@ -10,6 +10,7 @@ the package. Only regular input files and temporary output images are used.
 import argparse
 import base64
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -125,23 +126,108 @@ def target_metadata(archive, names):
     return system
 
 
-def target_images(archive, names, tools):
+def sibling(name):
+    # The verifier runs with -I, so resolve helpers next to this file.
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def dtbo_metadata(path, av, partitions, dt):
+    """Validate one ROW leaf, then mask only its verified salt and digest."""
+    data = path.read_bytes()
+    require(len(data) == CAPACITY["dtbo"], "Incorrect DTBO capacity")
+    length = struct.unpack_from(">I", data, 4)[0]
+    table = data[:length]
+    dt.entries(table)
+    layout = dt.packaged_dtbo(data, table)
+    start = layout["vbmeta_offset"]
+    end = start + layout["vbmeta_size"]
+    require(not data[length:start].strip(b"\0") and not data[end:-64].strip(b"\0"),
+            "Nonzero DTBO padding")
+    with partitions.opened_image(av, path) as image:
+        info = partitions.inspect_image(av, path, image, {})
+        footer, header, descriptors, _ = av.Avb()._parse_image(image)
+    require(footer.original_image_size == length and header.authentication_data_block_size == 0,
+            "Invalid DTBO authentication layout")
+    hashes = [d for d in descriptors if isinstance(d, av.AvbHashDescriptor)]
+    require(len(hashes) == 1 and all(isinstance(d, (av.AvbHashDescriptor, av.AvbPropertyDescriptor))
+                                    for d in descriptors), "Unexpected DTBO descriptors")
+    desc = hashes[0]
+    require(len(desc.salt) in (32, 64) and len(desc.digest) == 32 and
+            hashlib.sha256(desc.salt + table).digest() == desc.digest, "Invalid DTBO digest")
+    # Releasetools can replace a 64-byte salt with 32 bytes. This also
+    # shifts the end of the descriptor list and both empty key offsets.
+    encoded = b"".join(d.encode() for d in descriptors)
+    require(header.descriptors_offset == header.hash_size == header.signature_size ==
+            header.public_key_metadata_size == header.hash_offset == header.signature_offset == 0
+            and header.public_key_offset == header.public_key_metadata_offset ==
+            header.descriptors_size == len(encoded)
+            and header.auxiliary_data_block_size == (len(encoded) + 63) // 64 * 64
+            and data[start:end] == header.encode() + encoded.ljust(header.auxiliary_data_block_size, b"\0"),
+            "Invalid DTBO descriptors or padding")
+    desc.salt = desc.digest = bytes(32)
+    encoded = b"".join(d.encode() for d in descriptors)
+    header.descriptors_size = header.public_key_offset = header.public_key_metadata_offset = len(encoded)
+    # The original sizes were checked above. Recompute the derived lengths
+    # if the new salt crosses a 64-byte auxiliary block boundary.
+    header.auxiliary_data_block_size = (len(encoded) + 63) // 64 * 64
+    footer.vbmeta_size = header.SIZE + header.auxiliary_data_block_size
+    return table, header.encode() + encoded, footer.encode(), info
+
+
+def check_dtbo_alias(primary, other, avbtool, partition_report):
+    """Only IMAGES is a signed-chain target. Never substitute the prebuilt."""
+    partitions, dt = sibling("partitions"), sibling("dt")
+    try:
+        av = partitions.load_avbtool(avbtool)
+        first = dtbo_metadata(primary, av, partitions, dt)
+        second = dtbo_metadata(other, av, partitions, dt)
+    except (ValueError, LookupError, struct.error) as exc:
+        raise InvalidPackage("Invalid DTBO pair") from exc
+    require(first[:3] == second[:3], "Conflicting dtbo images")
+    report = json.loads(partition_report.read_bytes())
+    info = first[3]
+    require(report["scope"] == "avb-and-super" and report["verified_chain"] is True
+            and report["avbtool_sha256"] == partitions.AVBTOOL_SHA256
+            and report["images"]["dtbo"]["sha256"] == info["sha256"]
+            and report["images"]["vbmeta"]["descriptors"]["dtbo"] == info["descriptors"]["dtbo"],
+            "DTBO differs from signed chain")
+    return {"prebuilt_sha256": second[3]["sha256"], "table_sha256": hashlib.sha256(first[0]).hexdigest(),
+            "table_bytes": len(first[0]), "difference": "avb-salt-and-digest"}
+
+
+def target_images(archive, names, tools, *, avbtool=None, partition_report=None):
     images = {}
     for part, limit in sorted(CAPACITY.items()):
         paths = [f"{prefix}/{part}.img" for prefix in ("IMAGES", "PREBUILT_IMAGES", "RADIO")]
         candidates = [path for path in paths if path in names]
-        require(candidates, f"Missing {part} image")
+        require(candidates and (part != "dtbo" or candidates[0] == paths[0]), f"Missing {part} image")
         input_info = archive.getinfo(candidates[0])
-        require(0 < input_info.file_size <= limit + 64 * CHUNK, f"Invalid {part} image size")
+        require(0 < input_info.file_size <= limit + 64 * CHUNK
+                and not stat.S_ISLNK(input_info.external_attr >> 16), f"Invalid {part} image")
         with tempfile.TemporaryDirectory() as tmp:
-            packed = Path(tmp) / "input.img"
+            packed = Path(tmp) / (part + ".img")
             with archive.open(input_info) as src, packed.open("xb") as dst:
                 shutil.copyfileobj(src, dst, CHUNK)
             packed_hash = sha256(packed)
+            alias_check = None
             for alias in candidates[1:]:
+                entry = archive.getinfo(alias)
+                require(entry.file_size == input_info.file_size and not stat.S_ISLNK(entry.external_attr >> 16),
+                        f"Conflicting {part} images")
                 with archive.open(alias) as stream:
-                    require(hashlib.file_digest(stream, "sha256").hexdigest() == packed_hash,
-                            f"Conflicting {part} images")
+                    if hashlib.file_digest(stream, "sha256").hexdigest() == packed_hash:
+                        continue
+                require(part == "dtbo" and candidates == paths[:2] and
+                        entry.file_size == limit and avbtool and partition_report,
+                        f"Conflicting {part} images")
+                other = packed.parent / "prebuilt" / "dtbo.img"
+                other.parent.mkdir()
+                with archive.open(alias) as stream, other.open("xb") as dst:
+                    shutil.copyfileobj(stream, dst, CHUNK)
+                alias_check = check_dtbo_alias(packed, other, avbtool, partition_report)
             raw = packed
             with packed.open("rb") as stream:
                 head = stream.read(28)
@@ -155,6 +241,8 @@ def target_images(archive, names, tools):
             require(0 < size <= limit and size % 4096 == 0, f"Invalid expanded {part} size")
             images[part] = {"bytes": size, "sha256": sha256(raw) if raw != packed else packed_hash,
                             "archive_sha256": packed_hash}
+            if alias_check:
+                images[part]["alias_check"] = alias_check
     require(sum(images[p]["bytes"] for p in LOGICAL) <= GROUP_SIZE, "Oversize dynamic group")
     return images
 
@@ -393,7 +481,9 @@ def main():
     target_hash = sha256(args.target_files)
     with zipfile.ZipFile(args.target_files) as archive:
         system = target_metadata(archive, unique_entries(archive))
-        images = target_images(archive, set(archive.namelist()), tools)
+        images = target_images(archive, set(archive.namelist()), tools,
+                               avbtool=args.top / "external/avb/avbtool.py",
+                               partition_report=args.partition_report)
     summary = {"device": DEVICE, "model": MODEL, "target_files_sha256": target_hash,
                "images": images, "scope": "target-files-only", "ota": None,
                "matched_report_hashes": None}
