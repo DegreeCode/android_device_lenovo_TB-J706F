@@ -242,6 +242,25 @@ def check_boot_control(data):
             "expected the ARM64 CAF SG boot control implementation")
 
 
+def check_boot_service(rc, recovery):
+    binary = ("/system/bin/hw/android.hardware.boot-service.qti.recovery" if recovery else
+              "/vendor/bin/hw/android.hardware.boot-service.qti")
+    lines = [line.split() for line in rc.decode().splitlines()
+             if line.strip() and not line.lstrip().startswith("#")]
+    expected = [["service", "vendor.boot-qti", binary], ["class", "early_hal"],
+                ["user", "root"], ["group", "root"]]
+    if recovery:
+        expected.append(["seclabel", "u:r:hal_bootctl_default:s0"])
+    expected.append(["interface", "aidl", "android.hardware.boot.IBootControl/default"])
+    require(lines == expected, "unexpected Boot Control init service or AIDL interface")
+
+
+def check_vendor_init(read):
+    check_boot_service(read("etc/init/android.hardware.boot-service.qti.rc"), False)
+    require(read("etc/init/hw/init.qcom.rc") ==
+            (DEVICE / "rootdir/etc/init.qcom.rc").read_bytes(), "unexpected vendor boot sequence")
+
+
 def check_ramdisk(data, recovery, lz4):
     codec, raw = decompress(data, lz4)
     entries = cpio(raw)
@@ -276,6 +295,7 @@ def check_ramdisk(data, recovery, lz4):
         service = b"system/bin/hw/android.hardware.boot-service.qti.recovery"
         executable(service)
         check_boot_control(regular(service))
+        check_boot_service(regular(b"system/etc/init/android.hardware.boot-service.qti.recovery.rc"), True)
         names, expected = (b"system/etc/recovery.fstab",), "recovery.fstab"
     else:
         executable(b"init")
@@ -355,7 +375,10 @@ def main():
     try:
         vendor_hal = args.product / "vendor/bin/hw/android.hardware.boot-service.qti"
         check_boot_control(vendor_hal.read_bytes())
+        check_vendor_init(lambda name: (args.product / "vendor" / name).read_bytes())
         if args.target_files:
+            with zipfile.ZipFile(args.target_files) as archive:
+                check_vendor_init(lambda name: archive.read("VENDOR/" + name))
             with tempfile.TemporaryDirectory() as tmp:
                 unpack_target(args.target_files, Path(tmp))
                 report = inspect(Path(tmp), kernel, dtb, args.unpack, lz4)
@@ -363,7 +386,8 @@ def main():
         else:
             report = inspect(args.product, kernel, dtb, args.unpack, lz4)
             report["scope"] = "product"
-        report["boot_control"] = {"sg_markers_verified": True, "live_switch_verified": False}
+        report["boot_control"] = {"sg_markers_verified": True, "init_services_verified": True,
+                                  "live_switch_verified": False}
         text = json.dumps(report, indent=2, sort_keys=True)
         if args.json:
             with args.json.open("x", encoding="utf-8") as f:
@@ -372,7 +396,7 @@ def main():
             print(text)
     except Invalid as exc:
         parser.exit(1, f"J706F boot check failed ({exc})\n")
-    except (OSError, ValueError, EOFError, subprocess.SubprocessError, zlib.error, lzma.LZMAError, zipfile.BadZipFile) as exc:
+    except (OSError, ValueError, KeyError, EOFError, subprocess.SubprocessError, zlib.error, lzma.LZMAError, zipfile.BadZipFile) as exc:
         parser.exit(1, f"J706F boot input or tool failure ({type(exc).__name__})\n")
 
 

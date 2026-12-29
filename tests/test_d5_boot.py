@@ -47,6 +47,11 @@ def entry(name, data=b"", mode=stat.S_IFREG | 0o644):
 
 
 TRAILER = entry(b"TRAILER!!!", mode=0)
+BOOT_AIDL = b"    interface aidl android.hardware.boot.IBootControl/default\n"
+BOOT_SERVICE = (b"service vendor.boot-qti /vendor/bin/hw/android.hardware.boot-service.qti\n"
+                b"    class early_hal\n    user root\n    group root\n")
+RECOVERY_SERVICE = (BOOT_SERVICE.replace(b"/vendor/", b"/system/").replace(b"qti\n", b"qti.recovery\n")
+                    + b"    seclabel u:r:hal_bootctl_default:s0\n" + BOOT_AIDL)
 
 
 def ramdisk(recovery=False, extra=b"", props=PROPS, bad_mount=False, hal=SG_HAL, rc=None):
@@ -63,6 +68,7 @@ def ramdisk(recovery=False, extra=b"", props=PROPS, bad_mount=False, hal=SG_HAL,
                  + entry(b"init.recovery.qcom.rc", rc)
                  + entry(b"system/etc/init/hw/init.rc", b"import /init.recovery.${ro.hardware}.rc\n")
                  + entry(b"system/bin/hw/android.hardware.boot-service.qti.recovery", hal, 0o100755)
+                 + entry(b"system/etc/init/android.hardware.boot-service.qti.recovery.rc", RECOVERY_SERVICE)
                  + entry(b"system/etc/recovery.fstab", mounts) + entry(b"prop.default", props))
     else:
         directory = entry(b"dev", mode=stat.S_IFDIR | 0o755)
@@ -222,6 +228,19 @@ class BootChecks(unittest.TestCase):
             self.assertEqual(result["compression"], "xz-crc32")
             with self.assertRaises(boot.Invalid):
                 boot.check_ramdisk(ramdisk(recovery, bad_mount=True), recovery, None)
+
+    def test_boot_control_init(self):
+        normal = BOOT_SERVICE + BOOT_AIDL
+        boot.check_boot_service(normal, False)
+        boot.check_boot_service(RECOVERY_SERVICE, True)
+        for bad in (BOOT_SERVICE, normal + BOOT_AIDL, normal.replace(b"default", b"other"),
+                    normal.replace(b"early_hal", b"hal"), RECOVERY_SERVICE):
+            with self.subTest(rc=bad), self.assertRaises(boot.Invalid):
+                boot.check_boot_service(bad, False)
+        with self.assertRaises(boot.Invalid):
+            boot.check_boot_service(normal, True)
+        with self.assertRaisesRegex(boot.Invalid, "vendor boot sequence"):
+            boot.check_vendor_init(lambda name: b"on init\n" if "/hw/" in name else normal)
 
     def test_recovery_boot_control(self):
         for hal in (ELF, ELF + b"could not find the ufs-bsg dev", SG_HAL + b"could not find the ufs-bsg dev"):

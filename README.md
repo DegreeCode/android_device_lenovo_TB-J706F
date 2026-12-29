@@ -61,9 +61,27 @@ Use the [pinned platform revisions](tools/d5/platform-revisions.json)
 from the matching local manifest. Keep the Git metadata for the
 kernel and these three projects. Run the source check before lunch.
 The first invocation reports the plan.
-The second applies the ART and Connectivity patches. It checks the 17
-resulting files against [the integration hashes](tools/d5/integrated.sha256)
-and accepts an already integrated tree. A partial update fails preflight.
+The second applies the ART and Connectivity patches, adds the AIDL
+interface to the normal service in `hardware/qcom-caf/bootctrl`, and
+keeps the Lineage Recovery data format override scoped to userdata.
+The tool checks the 17 platform files against [the integration hashes](tools/d5/integrated.sha256).
+It checks the original or integrated versions of the service rc,
+`bootable/recovery/recovery_main.cpp` and
+`bootable/recovery/install/wipe_data.cpp` independently. Rerun both
+commands on an existing checkout to apply only the missing edits.
+Unexpected inputs and partial ART or Connectivity updates fail preflight.
+
+Android starts the Boot Control service after setting up the UFS alias
+and before vold starts in early-fs. The recovery service already declares
+the AIDL interface and keeps its own binary and SELinux domain. Lineage
+Recovery maps shared userdata as F2FS and metadata as ext4 for the
+factory reset menu. Neither entry requests automatic formatting.
+The integration step also skips the J706F userdebug recovery probe for
+ADB keys on userdata. Even a read-only mount can update F2FS metadata.
+ADB authorization stays in effect. An explicit reset erases both
+shared volumes, including data used by the other slot. Rebuild recovery
+after integrating the sources and check the packaged ramdisk with
+`tools/d5/boot.py`.
 
 ```bash
 device=device/lenovo/J706F

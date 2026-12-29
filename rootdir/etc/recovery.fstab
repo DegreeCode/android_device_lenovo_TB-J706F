@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Separate recovery image on each slot. Keep factory and user data out of this map.
+# The recovery UI formats shared data and metadata only on explicit request.
 system                             /system      ext4  ro,noload  wait,logical,slotselect,avb=vbmeta_system
 system_ext                         /system_ext  ext4  ro,noload  wait,logical,slotselect,avb=vbmeta_system
 product                            /product     ext4  ro,noload  wait,logical,slotselect,avb=vbmeta_system
@@ -10,3 +10,7 @@ vendor                             /vendor      ext4  ro,noload  wait,logical,sl
 /dev/block/by-name/vbmeta          /vbmeta      emmc  defaults   slotselect
 /dev/block/by-name/vbmeta_system   /vbmeta_system emmc defaults  slotselect
 /dev/block/by-name/misc            /misc        emmc  defaults   defaults
+
+# A userdebug recovery may probe /data for adb keys before the menu.
+/dev/block/by-name/userdata        /data        f2fs  ro,norecovery,noatime,nosuid,nodev wait
+/dev/block/by-name/metadata        /metadata    ext4  noatime,nosuid,nodev,discard wait

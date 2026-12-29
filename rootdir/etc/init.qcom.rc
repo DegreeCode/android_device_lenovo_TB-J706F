@@ -3,6 +3,9 @@
 on init
     # CAF boot control still uses bootdevice/by-name on this UFS platform.
     symlink /dev/block/platform/soc/1d84000.ufshc /dev/block/bootdevice
+    # vold queries Boot Control in early-fs, before class_start early_hal.
+    wait /dev/block/by-name/misc
+    start vendor.boot-qti
     write /sys/kernel/icnss/wpss_boot 1
 
 on fs

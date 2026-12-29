@@ -16,16 +16,22 @@ def fields(filename):
     return dict(re.findall(r"^(\w+) *:= *([^#\n]+)", text, re.MULTILINE))
 
 
-def mounts(filename):
+def parse_mounts(text):
     result = {}
-    for line in (ROOTDIR / filename).read_text().splitlines():
+    for line in text.splitlines():
         row = line.partition("#")[0].split()
         if row:
             src, mount, fs, options, flags = row
             if mount in result:
                 raise ValueError(f"duplicate mount {mount}")
+            if any(src == entry[0] for entry in result.values()):
+                raise ValueError(f"duplicate source {src}")
             result[mount] = (src, fs, set(options.split(",")), set(flags.split(",")))
     return result
+
+
+def mounts(filename):
+    return parse_mounts((ROOTDIR / filename).read_text())
 
 
 class LayoutTest(unittest.TestCase):
@@ -78,16 +84,33 @@ class LayoutTest(unittest.TestCase):
     def test_factory_and_user_data(self):
         normal = mounts("fstab.qcom")
         recovery = mounts("recovery.fstab")
-        self.assertTrue(set(recovery) <= {"/" + p for p in LOGICAL | PHYSICAL | {"misc"}})
+        self.assertEqual(set(recovery), {"/" + p for p in LOGICAL | PHYSICAL | {"misc", "data", "metadata"}})
+        self.assertNotIn("/cache", recovery)
+        self.assertNotIn("/persist", recovery)
         for src, _, opts, flags in [*normal.values(), *recovery.values()]:
             self.assertTrue({"formattable", "nofail"}.isdisjoint(flags))
             if src.endswith("/persist"):
                 self.assertTrue({"ro", "noload"} <= opts)
+        common = {"noatime", "nosuid", "nodev"}
+        self.assertEqual(recovery["/data"], ("/dev/block/by-name/userdata", "f2fs",
+                                             common | {"ro", "norecovery"}, {"wait"}))
+        self.assertEqual(recovery["/metadata"], ("/dev/block/by-name/metadata", "ext4",
+                                                 common | {"discard"}, {"wait"}))
+        for mp in PHYSICAL:
+            self.assertEqual(recovery["/" + mp], (f"/dev/block/by-name/{mp}", "emmc",
+                                                  {"defaults"}, {"slotselect"}))
+        self.assertEqual(recovery["/misc"], ("/dev/block/by-name/misc", "emmc", {"defaults"}, {"defaults"}))
         _, fs, opts, flags = normal["/data"]
         self.assertEqual(fs, "f2fs")
         self.assertIn("inlinecrypt", opts)
         self.assertTrue({"fileencryption=ice", "wrappedkey", "latemount", "checkpoint=fs"} <= flags)
         self.assertNotIn("wrappedkey", normal["/metadata"][3])
+
+    def test_mount_duplicates_rejected(self):
+        with self.assertRaisesRegex(ValueError, "duplicate mount"):
+            parse_mounts("a /x ext4 ro wait\na /x ext4 ro wait\n")
+        with self.assertRaisesRegex(ValueError, "duplicate source"):
+            parse_mounts("a /x ext4 ro wait\na /y ext4 ro wait\n")
 
     def test_mount_stages(self):
         normal = mounts("fstab.qcom")
@@ -109,6 +132,12 @@ class LayoutTest(unittest.TestCase):
         ufs = "/dev/block/platform/soc/1d84000.ufshc"
         for rc in ("init.qcom.rc", "init.recovery.qcom.rc"):
             self.assertIn(f"symlink {ufs} /dev/block/bootdevice", (ROOTDIR / rc).read_text())
+        normal = (ROOTDIR / "init.qcom.rc").read_text()
+        init = normal.split("on init\n", 1)[1].split("\non ", 1)[0]
+        self.assertEqual(normal.count("start vendor.boot-qti"), 1)
+        self.assertLess(init.index(f"symlink {ufs} /dev/block/bootdevice"),
+                        init.index("wait /dev/block/by-name/misc"))
+        self.assertLess(init.index("wait /dev/block/by-name/misc"), init.index("start vendor.boot-qti"))
         recovery = (ROOTDIR / "init.recovery.qcom.rc").read_text()
         self.assertEqual([line.strip() for line in recovery.splitlines()
                           if line.strip() and not line.startswith("#")],

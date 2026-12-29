@@ -23,6 +23,16 @@ CONN_REV = "7c04d866538e6f689823b769fb5c1e614ca0e295"
 BPF_REV = "1787201ef62581ee5532fdb1e5b0cbc3fb137dab"
 KERNEL_REV = "6388303936e19a3b9bb306b8c09ad2e853afea076f2322108c7382ca01351f43"
 
+CAF_RC = b"""# Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
+# SPDX-License-Identifier: BSD-3-Clause-Clear
+
+service vendor.boot-qti /vendor/bin/hw/android.hardware.boot-service.qti
+    class early_hal
+    user root
+    group root
+"""
+INTERFACE = b"    interface aidl android.hardware.boot.IBootControl/default\n"
+
 KIT_FILES = (
     "BoardConfigBpf.mk",
     "art/integrate.sh",
@@ -60,6 +70,14 @@ class Fixture:
         self.conn = self.root / "packages/modules/Connectivity"
         self.bpf = self.root / "system/bpf"
         self.device = self.root / "device/lenovo/J706F"
+        self.boot = self.root / "hardware/qcom-caf/bootctrl/aidl/android.hardware.boot-service.qti.rc"
+        self.boot.parent.mkdir(parents=True)
+        self.boot.write_bytes(CAF_RC)
+        self.wipe = self.root / "bootable/recovery/install/wipe_data.cpp"
+        self.wipe.parent.mkdir(parents=True)
+        shutil.copy2(WORK / "t5-clean17/src/wipe_data.cpp", self.wipe)
+        self.recovery_main = self.root / "bootable/recovery/recovery_main.cpp"
+        shutil.copy2(WORK / "t5-clean17/src/recovery_main.cpp", self.recovery_main)
         for directory in (self.art / "runtime/gc/collector", self.conn, self.bpf,
                           self.kit, self.device / "configs/kernel",
                           self.device / "tools/d5"):
@@ -129,7 +147,9 @@ class Fixture:
                 raise AssertionError(proc.stderr)
 
 
-@unittest.skipUnless((WORK / "bpf13/clean-connectivity").is_dir() and KIT_SRC.is_dir(),
+@unittest.skipUnless((WORK / "bpf13/clean-connectivity").is_dir() and KIT_SRC.is_dir() and
+                     all((WORK / "t5-clean17/src" / f).is_file()
+                         for f in ("wipe_data.cpp", "recovery_main.cpp")),
                      "pinned offline Android source fixtures not installed")
 class IntegrateSourcesTest(unittest.TestCase):
     def setUp(self):
@@ -154,12 +174,13 @@ class IntegrateSourcesTest(unittest.TestCase):
         self.assertIn("Connectivity patches to 16 files (12 modified, 4 new)",
                       result.stdout)
         self.assertIn("system/bpf", result.stdout)
-        self.assertIn("m com.android.tethering", result.stdout)
+        self.assertIn("vendor and recovery images", result.stdout)
         self.assertEqual(snapshot(fixture.root), baseline)
 
         result = fixture.run("--apply")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Applied ART patch (1 file)", result.stdout)
+        self.assertEqual(fixture.boot.read_bytes(), CAF_RC + INTERFACE)
         self.assertIn("Connectivity patches (16 files: 12 modified, 4 new)",
                       result.stdout)
         fixture.assert_patches_reverse()
@@ -186,6 +207,62 @@ class IntegrateSourcesTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("all patches are already applied", result.stdout)
         self.assertEqual(snapshot(fixture.root), applied)
+
+    def test_boot_control_incremental(self):
+        f = self.fixture
+        recovery = f.boot.with_suffix(".recovery.rc")
+        recovery.write_bytes(b"keep recovery\n")
+        self.assertEqual(f.run("--apply").returncode, 0)
+        complete = snapshot(f.root)
+        f.boot.write_bytes(CAF_RC)
+        plan = f.run()
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        self.assertIn("CAF Boot Control rc: pending", plan.stdout)
+        self.assertEqual(f.boot.read_bytes(), CAF_RC)
+        self.assertEqual(f.run("--apply").returncode, 0)
+        self.assertEqual(snapshot(f.root), complete)
+        self.assertEqual(recovery.read_bytes(), b"keep recovery\n")
+
+    def test_metadata_keeps_fstab_type(self):
+        f = self.fixture
+        original = f.wipe.read_bytes()
+        self.assertEqual(f.run("--apply").returncode, 0)
+        expected = original.replace(b"EraseVolume(METADATA_ROOT, ui, data_fstype)",
+                                    b"EraseVolume(METADATA_ROOT, ui, {})")
+        self.assertNotEqual(expected, original)
+        self.assertEqual(f.wipe.read_bytes(), expected)
+        self.assertIn(b"EraseVolume(DATA_ROOT, ui, data_fstype)", expected)
+        f.wipe.write_bytes(original)
+        self.assertEqual(f.run("--apply").returncode, 0)
+        self.assertEqual(f.wipe.read_bytes(), expected)
+        f.wipe.write_bytes(original + b"// local change\n")
+        before = snapshot(f.root)
+        self.assertNotEqual(f.run("--apply").returncode, 0)
+        self.assertEqual(snapshot(f.root), before)
+
+    def test_no_startup_userdata_probe(self):
+        f = self.fixture
+        original = f.recovery_main.read_bytes()
+        self.assertEqual(f.run("--apply").returncode, 0)
+        guard = (b'if (android::base::GetProperty("ro.product.vendor.device", "") '
+                 b'== "J706F") return;')
+        updated = f.recovery_main.read_bytes()
+        self.assertEqual(updated.count(guard), 1)
+        self.assertLess(updated.index(guard), updated.index(b'ensure_path_mounted("/data")'))
+        # Keep the standard ADB startup and authorization policy.
+        tail = b'android::base::SetLogger(android::base::StdioLogger);'
+        self.assertEqual(updated[updated.index(tail):], original[original.index(tail):])
+
+    def test_boot_control_drift(self):
+        f = self.fixture
+        for data in (CAF_RC + INTERFACE * 2, CAF_RC.replace(b"early_hal", b"late_start"),
+                     CAF_RC + b"    disabled\n"):
+            f.boot.write_bytes(data)
+            before = snapshot(f.root)
+            result = f.run("--apply")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("unexpected CAF Boot Control rc", result.stderr)
+            self.assertEqual(snapshot(f.root), before)
 
     def test_board_and_header_must_match(self):
         f = self.fixture

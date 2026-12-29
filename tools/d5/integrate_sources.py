@@ -3,7 +3,7 @@
 """Dry-run or apply the pinned J706F LineageOS 24 source integration.
 
 Run from an Android source root. The default is an offline dry run; --apply
-applies the kernel lineage24 ART and Connectivity patches transactionally.
+integrates CAF Boot Control, recovery, ART and Connectivity transactionally.
 The device and kernel repositories are read only.
 """
 
@@ -30,6 +30,32 @@ KERNEL = Path("kernel/lenovo/sm6150")
 ART = Path("art")
 CONNECTIVITY = Path("packages/modules/Connectivity")
 SYSTEM_BPF = Path("system/bpf")
+BOOT_RC = Path("hardware/qcom-caf/bootctrl/aidl/android.hardware.boot-service.qti.rc")
+RECOVERY_MAIN = Path("bootable/recovery/recovery_main.cpp")
+WIPE_SOURCE = Path("bootable/recovery/install/wipe_data.cpp")
+# Pin only the touched inputs. CAF recovery already advertises its interface.
+SOURCE_EDITS = {
+    BOOT_RC: (
+        "CAF Boot Control rc",
+        "6fc5cb92af56344cffebbe7c23a2b9f366e1ccb0e317e014bcb1e7a624aad446",
+        b"    group root\n",
+        b"    group root\n    interface aidl android.hardware.boot.IBootControl/default\n",
+    ),
+    RECOVERY_MAIN: (
+        "Lineage Recovery userdata probe",
+        "65371e3ef7c0729d029e5764b060b1c805115c0c560f5277b039b4317e9f5556",
+        b"static void copy_userdata_files() {\n",
+        b"static void copy_userdata_files() {\n"
+        b"  // Even a read-only mount can update F2FS checkpoints on this device.\n"
+        b'  if (android::base::GetProperty("ro.product.vendor.device", "") == "J706F") return;\n',
+    ),
+    WIPE_SOURCE: (
+        "Lineage Recovery wipe",
+        "17a1e55f43f464c024fd572300b85b51a78d43b696adc0a18637f7e5856f4915",
+        b"EraseVolume(METADATA_ROOT, ui, data_fstype)",
+        b"EraseVolume(METADATA_ROOT, ui, {})",
+    ),
+}
 KIT = KERNEL / "scripts/tb-j706f/lineage24"
 BOARD_INCLUDE = "include $(TARGET_KERNEL_SOURCE)/scripts/tb-j706f/lineage24/BoardConfigBpf.mk"
 
@@ -174,6 +200,22 @@ def verify_patched(root):
                 f"unexpected integrated content in {name}")
 
 
+def pending_edits(root):
+    """Allow each pinned file in its original or exact integrated state."""
+    changes = {}
+    for path, (label, digest, old, new) in SOURCE_EDITS.items():
+        target = root / path
+        require(target.is_file() and target.resolve() == target, f"missing or linked {label}")
+        data = target.read_bytes()
+        if hashlib.sha256(data).hexdigest() == digest:
+            require(data.count(old) == 1, f"missing patch context in {label}")
+            changes[path] = data.replace(old, new)
+        else:
+            require(data.count(new) == 1 and hashlib.sha256(data.replace(new, old)).hexdigest() == digest,
+                    f"unexpected {label}")
+    return changes
+
+
 def preflight(root):
     root = Path(root).resolve()
     require(root.is_dir(), "Android source root does not exist")
@@ -257,6 +299,7 @@ def preflight(root):
     modified = sum((paths["connectivity"] / name).exists() for name in conn_files)
     return {
         "root": root,
+        "edits": pending_edits(root),
         "paths": paths,
         "kit": kit,
         "patches": {
@@ -286,10 +329,14 @@ def report(plan, action):
     print(f"  Connectivity: {CONNECTIVITY_REV[:12]} [{plan['state']}] "
           f"{plan['summaries']['connectivity']}")
     print(f"  system/bpf:  {SYSTEM_BPF_REV[:12]} [{plan['bpf_summary']}]")
+    for path, (label, *_) in SOURCE_EDITS.items():
+        print(f"  {label}: " + ("pending" if path in plan["edits"] else "integrated"))
 
     art_files, conn_files, modified, added = describe_plan(plan)
     if plan["state"] == "already-applied":
-        if action == "apply":
+        if plan["edits"]:
+            print("Dry run: rerun with --apply for the pending changes.")
+        elif action == "apply":
             print("Already integrated. No files changed.")
         else:
             print("Dry run confirms all patches are already applied.")
@@ -298,37 +345,45 @@ def report(plan, action):
         print(f"  would apply ART patch to {len(art_files)} file ({', '.join(art_files)})")
         print(f"  would apply Connectivity patches to {len(conn_files)} files "
               f"({modified} modified, {added} new)")
-        print("  run again with --apply to apply both patches transactionally")
+        print("  run again with --apply to apply the source changes transactionally")
     else:
         print(f"Applied ART patch ({len(art_files)} file) and Connectivity patches "
               f"({len(conn_files)} files: {modified} modified, {added} new).")
-    print("Build from source with m com.android.tethering libart and inspect the resulting artifacts.")
+    print("Rebuild the platform, vendor and recovery images and inspect the resulting artifacts.")
+
+
+def apply_platform(plan):
+    paths = plan["paths"]
+    kit = plan["kit"]
+    run(["bash", kit / "art/integrate.sh", paths["art"], "--apply"],
+        stage="ART apply")
+    run(["bash", kit / "integrate.sh", paths["connectivity"], "--apply"],
+        stage="Connectivity apply")
+    require(reverse_checks(paths["art"], [plan["patches"]["art"]]),
+            "ART patch is not present after apply")
+    require(reverse_checks(paths["connectivity"],
+                           [plan["patches"]["loader"], plan["patches"]["objects"]]),
+            "Connectivity patches are not present after apply")
+    run([sys.executable, "-B", kit / "connectivity/verify-loader.py",
+         paths["connectivity"], kit / "objects/qa/check_elf.py"],
+        stage="Connectivity post-apply verification")
+    verify_patched(plan["root"])
 
 
 def apply(plan):
-    paths = plan["paths"]
-    kit = plan["kit"]
-    artifacts = (
-        snapshot(paths["art"], patch_paths(plan["patches"]["art"])),
-        snapshot(paths["connectivity"],
-                 patch_paths(plan["patches"]["loader"])
-                 + patch_paths(plan["patches"]["objects"])),
-    )
-    saved = artifacts[0] + artifacts[1]
+    root, paths = plan["root"], plan["paths"]
+    saved = []
+    if plan["state"] == "baseline":
+        saved.extend(snapshot(paths["art"], plan["art_files"]))
+        saved.extend(snapshot(paths["connectivity"], plan["conn_files"]))
+    require(pending_edits(root) == plan["edits"], "source changes after preflight")
+    saved.extend(snapshot(root, plan["edits"]))
     try:
-        run(["bash", kit / "art/integrate.sh", paths["art"], "--apply"],
-            stage="ART apply")
-        run(["bash", kit / "integrate.sh", paths["connectivity"], "--apply"],
-            stage="Connectivity apply")
-        require(reverse_checks(paths["art"], [plan["patches"]["art"]]),
-                "ART patch is not present after apply")
-        require(reverse_checks(paths["connectivity"],
-                               [plan["patches"]["loader"], plan["patches"]["objects"]]),
-                "Connectivity patches are not present after apply")
-        run([sys.executable, "-B", kit / "connectivity/verify-loader.py",
-             paths["connectivity"], kit / "objects/qa/check_elf.py"],
-            stage="Connectivity post-apply verification")
-        verify_patched(plan["root"])
+        for path, content in plan["edits"].items():
+            (root / path).write_bytes(content)
+        if plan["state"] == "baseline":
+            apply_platform(plan)
+        require(not pending_edits(root), "Boot Control or recovery integration failed")
     except (Exception, KeyboardInterrupt) as error:
         try:
             rollback(saved)
@@ -343,7 +398,7 @@ def apply(plan):
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Offline dry run or explicit --apply of the pinned J706F ART, "
-                    "Connectivity and system/bpf source integration from an Android root.")
+                    "Connectivity, Boot Control, recovery and system/bpf integration from an Android root.")
     parser.add_argument("--apply", action="store_true",
                         help="apply patches transactionally; default is a dry run")
     parser.add_argument("--root", type=Path, default=Path.cwd(),
@@ -351,8 +406,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         plan = preflight(args.root)
-        if args.apply and plan["state"] == "baseline":
+        if args.apply and (plan["state"] == "baseline" or plan["edits"]):
             apply(plan)
+            for path in plan["edits"]:
+                print(f"Updated {path}")
+            plan["edits"] = {}
+            if plan["state"] == "already-applied":
+                print("ART and Connectivity were already integrated.")
+                return 0
             plan["state"] = "applied"
             plan["summaries"] = {
                 "art": "J706F MOVE probe applied and verified",
