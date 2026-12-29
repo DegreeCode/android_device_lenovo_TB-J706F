@@ -61,15 +61,28 @@ Use the [pinned platform revisions](tools/d5/platform-revisions.json)
 from the matching local manifest. Keep the Git metadata for the
 kernel and these three projects. Run the source check before lunch.
 The first invocation reports the plan.
-The second applies the ART and Connectivity patches, adds the AIDL
-interface to the normal service in `hardware/qcom-caf/bootctrl`, and
-keeps the Lineage Recovery data format override scoped to userdata.
+The second applies the ART and Connectivity patches, updates the CAF
+display allocator, adds the AIDL interface to the normal service in
+`hardware/qcom-caf/bootctrl`, and keeps the Lineage Recovery data
+format override scoped to userdata.
 The tool checks the 17 platform files against [the integration hashes](tools/d5/integrated.sha256).
 It checks the original or integrated versions of the service rc,
+`hardware/qcom-caf/sm8150/display/sdm/libs/hwc2/hwc_buffer_allocator.cpp`,
 `bootable/recovery/recovery_main.cpp` and
 `bootable/recovery/install/wipe_data.cpp` independently. Rerun both
 commands on an existing checkout to apply only the missing edits.
 Unexpected inputs and partial ART or Connectivity updates fail preflight.
+
+The display change makes the HWC framebuffer alignment query use the
+same GPU render and composer usage bits as Android 17 FramebufferSurface.
+The J706F configuration requests linear GPU client targets, disables
+skip-validate and composition prediction, and uses the CAF queue depth
+of three. This may increase bandwidth and power use. Explicit UBWC video
+formats still follow the mapper's format rules.
+
+Rerun the integration step even on a previously patched checkout.
+Rebuild both system and vendor, including `hwcomposer.qcom`. Changing
+the properties alone leaves the old alignment query in place.
 
 Android starts the Boot Control service after setting up the UFS alias
 and before vold starts in early-fs. The recovery service already declares

@@ -15,6 +15,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT.parent / "work"
 KERNEL_TREE = ROOT.parent / "kernel"
+CAF_ALLOCATOR = WORK / "t5fix/caf/sdm/libs/hwc2/hwc_buffer_allocator.cpp"
 KIT_SRC = KERNEL_TREE / "scripts/tb-j706f/lineage24"
 TOOL = ROOT / "tools/d5/integrate_sources.py"
 
@@ -70,6 +71,9 @@ class Fixture:
         self.conn = self.root / "packages/modules/Connectivity"
         self.bpf = self.root / "system/bpf"
         self.device = self.root / "device/lenovo/J706F"
+        self.hwc = self.root / "hardware/qcom-caf/sm8150/display/sdm/libs/hwc2/hwc_buffer_allocator.cpp"
+        self.hwc.parent.mkdir(parents=True)
+        shutil.copy2(CAF_ALLOCATOR, self.hwc)
         self.boot = self.root / "hardware/qcom-caf/bootctrl/aidl/android.hardware.boot-service.qti.rc"
         self.boot.parent.mkdir(parents=True)
         self.boot.write_bytes(CAF_RC)
@@ -147,7 +151,7 @@ class Fixture:
                 raise AssertionError(proc.stderr)
 
 
-@unittest.skipUnless((WORK / "bpf13/clean-connectivity").is_dir() and KIT_SRC.is_dir() and
+@unittest.skipUnless((WORK / "bpf13/clean-connectivity").is_dir() and KIT_SRC.is_dir() and CAF_ALLOCATOR.is_file() and
                      all((WORK / "t5-clean17/src" / f).is_file()
                          for f in ("wipe_data.cpp", "recovery_main.cpp")),
                      "pinned offline Android source fixtures not installed")
@@ -207,6 +211,23 @@ class IntegrateSourcesTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("all patches are already applied", result.stdout)
         self.assertEqual(snapshot(fixture.root), applied)
+
+    def test_hwc_incremental_and_drift(self):
+        f = self.fixture
+        self.assertEqual(f.run("--apply").returncode, 0)
+        complete = snapshot(f.root)
+        query = f.hwc.read_text().split("if (alloc_type & GRALLOC_USAGE_HW_FB) {")[1].split("}")[0]
+        for usage in ("COMPOSER_CLIENT_TARGET", "GPU_RENDER_TARGET", "COMPOSER_OVERLAY"):
+            self.assertIn(f"usage |= BufferUsage::{usage};", query)
+        shutil.copy2(CAF_ALLOCATOR, f.hwc)
+        self.assertEqual(f.run("--apply").returncode, 0)
+        self.assertEqual(snapshot(f.root), complete)
+        f.hwc.write_text(f.hwc.read_text() + "// local edits\n")
+        before = snapshot(f.root)
+        result = f.run("--apply")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unexpected CAF framebuffer usage", result.stderr)
+        self.assertEqual(snapshot(f.root), before)
 
     def test_boot_control_incremental(self):
         f = self.fixture

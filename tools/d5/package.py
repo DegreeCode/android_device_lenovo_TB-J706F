@@ -134,6 +134,27 @@ def exact(items, expected, message):
     require(len(values) == len(expected) and set(values) == set(expected), message)
 
 
+DISPLAY_PROPERTIES = {
+    "VENDOR": {"vendor.gralloc.disable_ubwc": "1", "vendor.display.disable_skip_validate": "1"},
+    "SYSTEM": {"ro.surface_flinger.max_frame_buffer_acquired_buffers": "3",
+               "debug.sf.predict_hwc_composition_strategy": "0"},
+}
+
+
+def check_display_properties(archive, names):
+    # Reject stale system/vendor pairs and overrides in later property sources.
+    keys = set().union(*DISPLAY_PROPERTIES.values())
+    for partition in ("SYSTEM", "SYSTEM_EXT", "VENDOR", "ODM", "PRODUCT"):
+        found = {}
+        for suffix in ("etc/build.prop", "build.prop"):
+            path = f"{partition}/{suffix}"
+            if path in names:
+                values = properties(small(archive, path), keys)
+                require(not found.keys() & values.keys(), "Duplicate display properties")
+                found.update(values)
+        require(found == DISPLAY_PROPERTIES.get(partition, {}), f"Wrong {partition} display properties")
+
+
 def target_metadata(archive, names):
     exact(small(archive, "META/ab_partitions.txt").decode().splitlines(),
           CAPACITY, "Unexpected target-files A/B partition list")
@@ -167,6 +188,7 @@ def target_metadata(archive, names):
     system = build_props("SYSTEM", keys)
     require(system.keys() == keys and all(system.values()) and
             system["ro.build.version.sdk"] == "37", "Expected Android 17")
+    check_display_properties(archive, names)
     return system
 
 

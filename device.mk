@@ -70,6 +70,17 @@ PRODUCT_PACKAGES += \
     hwcomposer.qcom
 PRODUCT_VENDOR_PROPERTIES += ro.hardware.egl=adreno ro.hardware.vulkan=adreno
 
+# Keep the Adreno and HWC client target linear while bringing up the ROW panel.
+# The CAF alignment query is paired with this setting in integrate_sources.py.
+PRODUCT_VENDOR_PROPERTIES += \
+    vendor.gralloc.disable_ubwc=1 \
+    vendor.display.disable_skip_validate=1
+
+# Follow the SM8150 CAF framebuffer queue depth and composition policy.
+PRODUCT_SYSTEM_PROPERTIES += \
+    ro.surface_flinger.max_frame_buffer_acquired_buffers=3 \
+    debug.sf.predict_hwc_composition_strategy=0
+
 $(call inherit-product, hardware/qcom-caf/common/common.mk)
 # Select the SG path used by the ROW recovery. Retain CAF's AIDL HAL and
 # partition list. Verify the installed Android and recovery binaries.

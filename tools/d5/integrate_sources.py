@@ -3,7 +3,7 @@
 """Dry-run or apply the pinned J706F LineageOS 24 source integration.
 
 Run from an Android source root. The default is an offline dry run; --apply
-integrates CAF Boot Control, recovery, ART and Connectivity transactionally.
+integrates CAF display and Boot Control, recovery, ART and Connectivity transactionally.
 The device and kernel repositories are read only.
 """
 
@@ -31,10 +31,20 @@ ART = Path("art")
 CONNECTIVITY = Path("packages/modules/Connectivity")
 SYSTEM_BPF = Path("system/bpf")
 BOOT_RC = Path("hardware/qcom-caf/bootctrl/aidl/android.hardware.boot-service.qti.rc")
+HWC_ALLOCATOR = Path("hardware/qcom-caf/sm8150/display/sdm/libs/hwc2/hwc_buffer_allocator.cpp")
 RECOVERY_MAIN = Path("bootable/recovery/recovery_main.cpp")
 WIPE_SOURCE = Path("bootable/recovery/install/wipe_data.cpp")
 # Pin only the touched inputs. CAF recovery already advertises its interface.
 SOURCE_EDITS = {
+    HWC_ALLOCATOR: (
+        "CAF framebuffer usage",
+        "510d02f524d601c6c85578ab1ad902b53f04c3ee1ae7b4e7606039ae8a62bed0",
+        b"    usage |= BufferUsage::COMPOSER_CLIENT_TARGET;\n",
+        b"    // Match FramebufferSurface so gralloc consults the GPU UBWC policy.\n"
+        b"    usage |= BufferUsage::COMPOSER_CLIENT_TARGET;\n"
+        b"    usage |= BufferUsage::GPU_RENDER_TARGET;\n"
+        b"    usage |= BufferUsage::COMPOSER_OVERLAY;\n",
+    ),
     BOOT_RC: (
         "CAF Boot Control rc",
         "6fc5cb92af56344cffebbe7c23a2b9f366e1ccb0e317e014bcb1e7a624aad446",
@@ -383,7 +393,7 @@ def apply(plan):
             (root / path).write_bytes(content)
         if plan["state"] == "baseline":
             apply_platform(plan)
-        require(not pending_edits(root), "Boot Control or recovery integration failed")
+        require(not pending_edits(root), "display, Boot Control or recovery integration failed")
     except (Exception, KeyboardInterrupt) as error:
         try:
             rollback(saved)
@@ -398,7 +408,7 @@ def apply(plan):
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Offline dry run or explicit --apply of the pinned J706F ART, "
-                    "Connectivity, Boot Control, recovery and system/bpf integration from an Android root.")
+                    "Connectivity, display, Boot Control, recovery and system/bpf integration from an Android root.")
     parser.add_argument("--apply", action="store_true",
                         help="apply patches transactionally; default is a dry run")
     parser.add_argument("--root", type=Path, default=Path.cwd(),

@@ -53,6 +53,10 @@ def synthetic_target():
             f"ro.product.{part}.device": "J706F", f"ro.product.{part}.model": "Lenovo TB-J706F",
         })
     data["VENDOR/etc/build.prop"] += "ro.vendor.build.security_patch=2023-08-05\n"
+    data["VENDOR/etc/build.prop"] += ("vendor.gralloc.disable_ubwc=1\n"
+                                      "vendor.display.disable_skip_validate=1\n")
+    data["SYSTEM/build.prop"] += ("ro.surface_flinger.max_frame_buffer_acquired_buffers=3\n"
+                                  "debug.sf.predict_hwc_composition_strategy=0\n")
     for p in pkg.CAPACITY:
         data[f"IMAGES/{p}.img"] = p.encode().ljust(4096, b"\0")
     return data
@@ -116,6 +120,27 @@ class PackageTest(unittest.TestCase):
                 with self.assertRaisesRegex(pkg.InvalidPackage, "Wrong ROW runtime dependency"):
                     check()
                 data[name] = original
+
+    def test_display_properties(self):
+        for partition, props in pkg.DISPLAY_PROPERTIES.items():
+            path = "SYSTEM/build.prop" if partition == "SYSTEM" else "VENDOR/etc/build.prop"
+            for key, value in props.items():
+                with self.subTest(key=key):
+                    with patch.dict(self.data, {path: self.data[path].replace(f"{key}={value}", "")}):
+                        with self.assertRaisesRegex(pkg.InvalidPackage, "display properties"):
+                            self.inspect()
+        self.data["PRODUCT/etc/build.prop"] += "vendor.gralloc.disable_ubwc=0\n"
+        with self.assertRaisesRegex(pkg.InvalidPackage, "PRODUCT display properties"):
+            self.inspect()
+
+    def test_display_properties_match_product(self):
+        product = (TREE / "device.mk").read_text().replace(chr(92) + "\n", " ")
+        for partition, expected in pkg.DISPLAY_PROPERTIES.items():
+            assignments = [line.split("+=", 1)[1].split() for line in product.splitlines()
+                           if line.startswith(f"PRODUCT_{partition}_PROPERTIES +=")]
+            for name, value in expected.items():
+                matches = [prop for row in assignments for prop in row if prop.startswith(name + "=")]
+                self.assertEqual(matches, [f"{name}={value}"])
 
     def test_runtime_files_in_ext4(self):
         tools = [shutil.which(tool, path="/usr/sbin:/sbin:/usr/bin:/bin")
