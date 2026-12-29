@@ -139,8 +139,15 @@ class VendorTest(unittest.TestCase):
         self.assertNotRegex(rc, r"(?m)^\s*(?:write|chmod|chown|mount).*?/dev/block/")
         services = re.findall(r"(?m)^service\s+(\S+)\s+(/vendor/bin/\S+)", rc)
         self.assertEqual(len(services), len({s for s, _ in services}))
+        board = TREE / "configs/board/Android.bp"
+        built = set(re.findall(r'cc_binary\s*\{\s*name: "(j706f-[a-z-]+)"', board.read_text()))
+        self.assertEqual(built, {"j706f-speaker", "j706f-registry",
+                                 "j706f-radio-stage", "j706f-radio-ready"})
         for _, executable in services:
-            self.assertIn(executable.lstrip("/"), pins)
+            if executable in {"/vendor/bin/" + b for b in built}:
+                self.assertIn(Path(executable).name, (TREE / "device.mk").read_text().split())
+            else:
+                self.assertIn(executable.lstrip("/"), pins)
 
     def test_security_and_firmware_routes(self):
         uevent = (TREE / "rootdir/etc/ueventd.rc").read_text().splitlines()

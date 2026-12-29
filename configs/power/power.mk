@@ -1,13 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
-# Android Health owns battery reporting and charger mode. The Lineage-specific
-# charging extension is packaged once by the parent product.
+# QTI Health owns battery reporting and charger mode. Keep the optional
+# Lineage Health HAL absent until a charging control provider is validated.
+# A declared IChargingControl with no modes crashes phase 1000 on Lineage 24.
 $(call inherit-product, vendor/qcom/opensource/healthd-ext/health-vendor-product.mk)
-
-# Do not advertise optional charge switching or bypass until the board's
-# charging node and its interaction with thermal votes have been validated.
-$(call soong_config_set_bool,lineage_health,charging_control_supports_toggle,false)
-$(call soong_config_set_bool,lineage_health,charging_control_supports_bypass,false)
 
 # Each service installs its own init rc and AIDL VINTF fragment. The CAF board
 # configuration selects the legacy UM thermal HAL and its sysfs backend.

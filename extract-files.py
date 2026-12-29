@@ -58,7 +58,7 @@ def verify_dump(dump, pins):
 
 
 def verify_output(tree, pins):
-    # Verify the exact copied bytes. No ELF, firmware or init fixups.
+    # Verify the exact copied bytes. Check original bytes before any transformations.
     copied = set()
     for p in tree.rglob("*"):
         if p.is_symlink() or not (p.is_dir() or p.is_file()):
@@ -104,6 +104,7 @@ def main():
         lib_fixups=lib_fixups,
         namespace_imports=[
             "hardware/qcom-caf/sm8150",
+            "hardware/qcom-caf/wlan",
             "vendor/qcom/opensource/commonsys-intf/display",
             "vendor/qcom/opensource/display",
         ],
@@ -129,6 +130,9 @@ def main():
         ):
             raise SystemExit("Could not copy the full ROW set")
         verify_output(Path(stage) / "proprietary", pins)
+        from configs.wifi.ram_storage import redirect
+        server = Path(stage) / "proprietary/vendor/bin/rmt_storage"
+        server.write_bytes(redirect(server.read_bytes()))
         module.write_makefiles(legacy=False, extract_factory=False)
         Path(stage).rename(target)
     print(f"J706F: verified {len(pins)} S630601 files, published vendor/lenovo/J706F")

@@ -77,7 +77,14 @@ def runtime_pins():
     source = Path(__file__).resolve().parents[2] / "row-files.sha256"
     wanted = {"lib/libsdedrm.so", "lib64/libsdedrm.so",
               "firmware/cs35l41-dsp1-spk-prot.wmfw",
-              "lib/libspkrprot.so", "etc/mixer_paths_idp.xml"}
+              "lib/libspkrprot.so", "etc/mixer_paths_idp.xml",
+              "etc/audio_platform_info_intcodec.xml", "bin/cnss-daemon",
+              "bin/hw/android.hardware.bluetooth@1.0-service-qti",
+              "lib64/hw/android.hardware.bluetooth@1.0-impl-qti.so",
+              "lib64/hw/vendor.qti.hardware.bluetooth_sar@1.1-impl.so",
+              "lib64/hw/vendor.qti.hardware.btconfigstore@2.0-impl.so",
+              "lib64/hw/vendor.qti.hardware.btconfigstore@1.0-impl.so",
+              "lib64/hw/com.dsi.ant@1.0-impl.so", "lib64/hw/vendor.qti.hardware.fm@1.0-impl.so"}
     for amp in range(1, 5):
         wanted.add(f"firmware/cs35l41-dsp1-spk-prot{amp}.bin")
         wanted.update(f"firmware/spk{amp}_fast_switch{n}.txt" for n in range(1, 4))
@@ -86,7 +93,7 @@ def runtime_pins():
         digest, name = line.split()
         if name.startswith("vendor/") and name[7:] in wanted:
             pins["VENDOR/" + name[7:]] = digest
-    require(len(pins) == len(wanted), "Incomplete ROW display or speaker pins")
+    require(len(pins) == len(wanted), "Incomplete ROW runtime pins")
     return pins
 
 
@@ -181,7 +188,15 @@ def target_metadata(archive, names):
         fields = {f"ro.product.{part}.device": DEVICE, f"ro.product.{part}.model": MODEL}
         if part == "vendor":
             fields["ro.vendor.build.security_patch"] = "2023-08-05"
-        require(build_props(part.upper(), fields) == fields, "Wrong device, model or ROW vendor SPL")
+            fields.update({"dalvik.vm.heapgrowthlimit": "256m", "dalvik.vm.heapsize": "512m"})
+        require(build_props(part.upper(), fields) == fields, "Wrong device, model, ROW vendor SPL or ART heap")
+    # A stale optional HAL can survive an incremental build. With no supported
+    # provider it crashes HealthInterfaceService at PHASE_BOOT_COMPLETED.
+    for path, suffix in (("bin/hw", ""), ("etc/init", ".rc"), ("etc/vintf/manifest", ".xml")):
+        require(f"VENDOR/{path}/android.hardware.health-service.qti{suffix}" in names,
+                "Missing QTI Health service")
+        require(f"VENDOR/{path}/vendor.lineage.health-service.default{suffix}" not in names,
+                "Unexpected Lineage charging control service")
     keys = {"ro.build.type", "ro.build.version.sdk", "ro.build.version.incremental",
             "ro.build.version.security_patch", "ro.build.date.utc"}
     system = build_props("SYSTEM", keys)

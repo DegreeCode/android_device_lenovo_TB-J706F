@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+type vendor_j706f_speaker, domain;
+type vendor_j706f_speaker_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(vendor_j706f_speaker)
+allow vendor_j706f_speaker { mnt_vendor_file vendor_persist_file }:dir search;
+r_dir_file(vendor_j706f_speaker, vendor_persist_audio_file)
+allow vendor_j706f_speaker audio_device:dir search;
+allow vendor_j706f_speaker audio_device:chr_file rw_file_perms;
+
+type vendor_j706f_registry, domain;
+type vendor_j706f_registry_exec, exec_type, vendor_file_type, file_type;
+type vendor_j706f_sensor_ram, dev_type;
+init_daemon_domain(vendor_j706f_registry)
+vendor_internal_prop(vendor_j706f_registry_prop)
+set_prop(vendor_j706f_registry, vendor_j706f_registry_prop)
+allow vendor_j706f_registry { mnt_vendor_file vendor_persist_file }:dir search;
+r_dir_file(vendor_j706f_registry, vendor_persist_sensors_file)
+# Android init performs mount(2) for vendor rc actions.
+allow init vendor_persist_sensors_file:dir { search mounton };
+allow init vendor_j706f_sensor_ram:dir search;
+allow vendor_init vendor_j706f_sensor_ram:dir create_dir_perms;
+allow { vendor_j706f_registry vendor_adsprpcd hal_sensors_default vendor_sensors_qti } vendor_j706f_sensor_ram:dir create_dir_perms;
+allow { vendor_j706f_registry vendor_adsprpcd hal_sensors_default vendor_sensors_qti } vendor_j706f_sensor_ram:file create_file_perms;
+
+# Only the seeder can read the four modem EFS partitions. The running
+# remote storage service has no block device access and sees tmpfs files.
+type vendor_j706f_stage, domain;
+type vendor_j706f_stage_exec, exec_type, vendor_file_type, file_type;
+type vendor_j706f_radio_ram, dev_type;
+init_daemon_domain(vendor_j706f_stage)
+vendor_internal_prop(vendor_j706f_stage_prop)
+set_prop(vendor_j706f_stage, vendor_j706f_stage_prop)
+allow vendor_j706f_stage block_device:dir search;
+allow vendor_j706f_stage { block_device vendor_modem_efs_partition_device }:lnk_file read;
+allow vendor_j706f_stage vendor_modem_efs_partition_device:blk_file { getattr read open };
+allow vendor_init vendor_j706f_radio_ram:dir create_dir_perms;
+allow vendor_j706f_stage vendor_j706f_radio_ram:dir rw_dir_perms;
+allow vendor_j706f_stage vendor_j706f_radio_ram:file create_file_perms;
+
+type vendor_j706f_rmt, domain;
+domain_trans(init, vendor_rmt_storage_exec, vendor_j706f_rmt)
+wakelock_use(vendor_j706f_rmt)
+allow vendor_j706f_rmt self:capability { net_bind_service setgid setpcap setuid };
+allow vendor_j706f_rmt uio_device:chr_file rw_file_perms;
+allow vendor_j706f_rmt self:{ socket qipcrtr_socket } create_socket_perms;
+allowxperm vendor_j706f_rmt self:{ socket qipcrtr_socket } ioctl msm_sock_ipc_ioctls;
+allow vendor_j706f_rmt kmsg_device:chr_file w_file_perms;
+r_dir_file(vendor_j706f_rmt, sysfs_uio)
+r_dir_file(vendor_j706f_rmt, vendor_sysfs_uio_file)
+r_dir_file(vendor_j706f_rmt, vendor_sysfs_ssr)
+r_dir_file(vendor_j706f_rmt, vendor_sysfs_data)
+allow vendor_j706f_rmt vendor_j706f_radio_ram:dir r_dir_perms;
+allow vendor_j706f_rmt vendor_j706f_radio_ram:file { getattr open read write };
+
+type vendor_j706f_ready, domain;
+type vendor_j706f_ready_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(vendor_j706f_ready)
+vendor_internal_prop(vendor_j706f_ready_prop)
+set_prop(vendor_j706f_ready, vendor_j706f_ready_prop)
+allow vendor_j706f_ready self:qipcrtr_socket { create getattr read write };
+allow vendor_init vendor_ssr_device:chr_file setattr;
+neverallow { vendor_j706f_ready vendor_j706f_stage vendor_j706f_rmt vendor_j706f_registry vendor_j706f_speaker } dev_type:blk_file { write append };

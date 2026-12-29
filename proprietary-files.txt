@@ -204,3 +204,35 @@ vendor/lib/libC2D2.so
 vendor/lib/libc2d30_bltlib.so
 vendor/lib64/libC2D2.so
 vendor/lib64/libc2d30_bltlib.so
+
+# ICNSS board data and QMI
+vendor/bin/cnss-daemon
+vendor/lib64/libqmiservices.so
+vendor/lib64/libidl.so
+
+# SM6150 internal codec
+vendor/etc/audio_platform_info_intcodec.xml
+
+# Cherokee Bluetooth and the companion HALs loaded by the ROW service
+vendor/bin/hw/android.hardware.bluetooth@1.0-service-qti
+vendor/etc/init/android.hardware.bluetooth@1.0-service-qti.rc
+vendor/lib64/hw/android.hardware.bluetooth@1.0-impl-qti.so
+vendor/lib64/hw/com.dsi.ant@1.0-impl.so
+vendor/lib64/hw/vendor.qti.hardware.bluetooth_sar@1.1-impl.so
+vendor/lib64/hw/vendor.qti.hardware.btconfigstore@1.0-impl.so
+vendor/lib64/hw/vendor.qti.hardware.btconfigstore@2.0-impl.so
+vendor/lib64/hw/vendor.qti.hardware.fm@1.0-impl.so
+vendor/lib64/libbtnv.so
+vendor/lib64/libdsutils.so
+vendor/lib64/libqmi.so
+vendor/lib64/libqmi_client_qmux.so
+vendor/lib64/vendor.qti.hardware.bluetooth_sar@1.0.so
+vendor/lib64/vendor.qti.hardware.bluetooth_sar@1.1.so
+vendor/lib64/vendor.qti.hardware.fm@1.0.so
+
+# Volatile QMI remote storage
+vendor/bin/rmt_storage
+
+# QRTR firmware file service
+vendor/bin/tftp_server
+vendor/lib64/libqsocket.so

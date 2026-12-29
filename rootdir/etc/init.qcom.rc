@@ -16,4 +16,7 @@ on late-fs
 on early-boot
     # Asynchronous requests after firmware and DSP mounts are available.
     write /sys/kernel/boot_adsp/boot 1
-    write /sys/kernel/icnss/wpss_boot 1
+    write /sys/kernel/boot_cdsp/boot 1
+
+on post-fs-data
+    mkdir /data/vendor/bluetooth 0770 bluetooth bluetooth

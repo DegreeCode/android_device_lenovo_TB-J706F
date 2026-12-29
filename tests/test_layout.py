@@ -148,13 +148,14 @@ class LayoutTest(unittest.TestCase):
         init = (ROOTDIR / "init.qcom.rc").read_text()
         for stage, arg in (("fs", "early"), ("late-fs", "late")):
             self.assertRegex(init, rf"(?m)^on {stage}\n +mount_all /vendor/etc/fstab\.qcom --{arg}$")
-        self.assertEqual(init.count("write /sys/kernel/boot_adsp/boot 1"), 1)
         sections = dict(re.findall(r"(?m)^on (\S+)\n((?:[ \t]+[^\n]*\n?)*)", init))
-        wpss = "write /sys/kernel/icnss/wpss_boot 1"
-        self.assertEqual(init.count(wpss), 1)
-        self.assertNotIn(wpss, sections["init"])
-        self.assertIn(wpss, sections["early-boot"])
-        self.assertLess(init.index("mount_all /vendor/etc/fstab.qcom --early"), init.index(wpss))
+        for processor in ("adsp", "cdsp"):
+            trigger = f"write /sys/kernel/boot_{processor}/boot 1"
+            self.assertEqual(init.count(trigger), 1)
+            self.assertIn(trigger, sections["early-boot"])
+            self.assertLess(init.index("mount_all /vendor/etc/fstab.qcom --early"), init.index(trigger))
+        # This ICNSS driver has no separate WPSS boot attribute.
+        self.assertNotIn("/sys/kernel/icnss/wpss_boot", init)
 
     def test_boot_control_paths(self):
         product, board = text("device.mk"), text("BoardConfig.mk")

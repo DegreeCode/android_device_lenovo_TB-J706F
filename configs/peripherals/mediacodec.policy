@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: Apache-2.0
+# The 32-bit CAF OMX decoder creates an eventfd during component_init.
+eventfd2: 1

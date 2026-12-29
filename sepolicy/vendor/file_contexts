@@ -1,3 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 /vendor/etc/fstab\.(qcom|default)    u:object_r:vendor_configs_file:s0
 /(vendor|system/vendor)/lib/modules/wlan\.ko    u:object_r:vendor_j706f_wlan_module:s0
+/vendor/bin/j706f-speaker          u:object_r:vendor_j706f_speaker_exec:s0
+/vendor/bin/j706f-registry         u:object_r:vendor_j706f_registry_exec:s0
+/vendor/bin/j706f-radio-stage      u:object_r:vendor_j706f_stage_exec:s0
+/vendor/bin/j706f-radio-ready      u:object_r:vendor_j706f_ready_exec:s0
+/dev/j706f-registry(/.*)?         u:object_r:vendor_j706f_sensor_ram:s0
+/dev/j706f-rmt(/.*)?              u:object_r:vendor_j706f_radio_ram:s0

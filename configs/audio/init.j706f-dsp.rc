@@ -19,8 +19,11 @@ service vendor.pd_mapper /vendor/bin/pd-mapper
     user system
     group system
 
+# Start the manager only after the modem node is usable. The manager
+# discovers available peripherals on its first startup.
 service vendor.per_mgr /vendor/bin/pm-service
     class core
+    disabled
     user system
     group system
 

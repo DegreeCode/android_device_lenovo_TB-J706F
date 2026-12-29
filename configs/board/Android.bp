@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+
+cc_defaults {
+    name: "j706f-board-defaults",
+    vendor: true,
+    shared_libs: ["liblog", "libbase"],
+    cflags: ["-Wall", "-Werror"],
+}
+
+cc_binary {
+    name: "j706f-speaker",
+    defaults: ["j706f-board-defaults"],
+    srcs: ["speaker.cpp"],
+    shared_libs: ["libtinyalsa"],
+    init_rc: ["init.j706f.board.rc"],
+}
+
+cc_binary {
+    name: "j706f-registry",
+    defaults: ["j706f-board-defaults"],
+    srcs: ["stage.cpp"],
+}
+
+cc_binary {
+    name: "j706f-radio-stage",
+    defaults: ["j706f-board-defaults"],
+    srcs: ["stage.cpp"],
+    cflags: ["-DJ706F_RADIO"],
+}
+
+cc_binary {
+    name: "j706f-radio-ready",
+    defaults: ["j706f-board-defaults"],
+    srcs: ["radio_ready.cpp"],
+}

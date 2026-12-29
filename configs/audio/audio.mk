@@ -8,7 +8,9 @@ PRODUCT_PACKAGES += \
     audio.primary.sm6150 \
     libqti_vndfwk_detect.vendor \
     audio.r_submix.default \
-    audio.usb.default
+    audio.usb.default \
+    audio.bluetooth.default \
+    android.hardware.bluetooth.audio-impl
 
 # ROW PCM scheduling and speaker protection request. This does not
 # establish that a protection plugin initialized or permit playback.
@@ -29,6 +31,7 @@ PRODUCT_COPY_FILES += \
     frameworks/av/services/audiopolicy/config/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml \
     frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
+    frameworks/av/services/audiopolicy/config/bluetooth_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration_7_0.xml \
     frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml \
     device/lenovo/J706F/configs/audio/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
     device/lenovo/J706F/configs/audio/init.j706f-dsp.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.j706f-dsp.rc

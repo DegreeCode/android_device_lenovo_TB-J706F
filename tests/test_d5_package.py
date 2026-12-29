@@ -53,6 +53,10 @@ def synthetic_target():
             f"ro.product.{part}.device": "J706F", f"ro.product.{part}.model": "Lenovo TB-J706F",
         })
     data["VENDOR/etc/build.prop"] += "ro.vendor.build.security_patch=2023-08-05\n"
+    data["VENDOR/etc/build.prop"] += "dalvik.vm.heapgrowthlimit=256m\ndalvik.vm.heapsize=512m\n"
+    data["VENDOR/bin/hw/android.hardware.health-service.qti"] = b"service"
+    data["VENDOR/etc/init/android.hardware.health-service.qti.rc"] = b"init"
+    data["VENDOR/etc/vintf/manifest/android.hardware.health-service.qti.xml"] = b"<manifest/>"
     data["VENDOR/etc/build.prop"] += ("vendor.gralloc.disable_ubwc=1\n"
                                       "vendor.display.disable_skip_validate=1\n")
     data["SYSTEM/build.prop"] += ("ro.surface_flinger.max_frame_buffer_acquired_buffers=3\n"
@@ -98,10 +102,17 @@ class PackageTest(unittest.TestCase):
         pins = pkg.runtime_pins()
         entries = (TREE / "row-files.sha256").read_text().splitlines()
         expected = {"VENDOR/" + path[7:]: digest for digest, path in map(str.split, entries)
-                    if path.endswith(("/libsdedrm.so", "/libspkrprot.so", "/mixer_paths_idp.xml"))
+                    if path.endswith(("/libsdedrm.so", "/libspkrprot.so", "/mixer_paths_idp.xml",
+                                      "/audio_platform_info_intcodec.xml", "/cnss-daemon",
+                                      "/android.hardware.bluetooth@1.0-service-qti"))
+                    or path.startswith(("vendor/lib64/hw/android.hardware.bluetooth@",
+                                        "vendor/lib64/hw/vendor.qti.hardware.bluetooth_sar@",
+                                        "vendor/lib64/hw/vendor.qti.hardware.btconfigstore@",
+                                        "vendor/lib64/hw/com.dsi.ant@",
+                                        "vendor/lib64/hw/vendor.qti.hardware.fm@"))
                     or path.startswith(
                         ("vendor/firmware/cs35l41-", "vendor/firmware/spk"))}
-        self.assertEqual(len(expected), 21)
+        self.assertEqual(len(expected), 30)
         self.assertEqual(pins, expected)
         data = {name: name.encode() for name in pins}
         fixture = {name: hashlib.sha256(blob).hexdigest() for name, blob in data.items()}
@@ -140,6 +151,19 @@ class PackageTest(unittest.TestCase):
             archive(self.target, {**files, path: b"stale"})
             with self.subTest(path=path), zipfile.ZipFile(self.target) as z, self.assertRaises(pkg.InvalidPackage):
                 pkg.boot_control_pins(z)
+
+    def test_boot_completion_dependencies(self):
+        fragment = "VENDOR/etc/vintf/manifest/vendor.lineage.health-service.default.xml"
+        with patch.dict(self.data, {fragment: b"<manifest/>"}):
+            with self.assertRaisesRegex(pkg.InvalidPackage, "Lineage charging control"):
+                self.inspect()
+        path = "VENDOR/etc/build.prop"
+        with patch.dict(self.data, {path: self.data[path].replace("512m", "16m")}):
+            with self.assertRaisesRegex(pkg.InvalidPackage, "ART heap"):
+                self.inspect()
+        del self.data["VENDOR/bin/hw/android.hardware.health-service.qti"]
+        with self.assertRaisesRegex(pkg.InvalidPackage, "Missing QTI Health"):
+            self.inspect()
 
     def test_display_properties(self):
         for partition, props in pkg.DISPLAY_PROPERTIES.items():

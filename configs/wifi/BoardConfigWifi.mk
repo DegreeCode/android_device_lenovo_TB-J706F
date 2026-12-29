@@ -2,6 +2,9 @@
 
 # WCN3990 on ICNSS/SNOC. The Lineage CAF board config supplies qcwcn.
 BOARD_WLAN_DEVICE := qcwcn
+# Match the WCN3990 dynamic concurrency matrix's mode ID from the first
+# configureChip call. Keep one station with P2P, or a standalone AP.
+WIFI_HAL_INTERFACE_COMBINATIONS := {{{STA}, 1}, {{P2P}, 1}}, {{{AP}, 1}}
 BOARD_HOSTAPD_DRIVER := NL80211
 BOARD_HOSTAPD_PRIVATE_LIB := lib_driver_cmd_$(BOARD_WLAN_DEVICE)
 BOARD_WPA_SUPPLICANT_DRIVER := NL80211

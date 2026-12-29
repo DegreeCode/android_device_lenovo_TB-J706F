@@ -48,7 +48,32 @@ Set `ROW_DUMP` to the unpacked S630601 ROW firmware directory containing
 Run the extractor once with Python 3.11 or newer. It requires an empty
 or absent `vendor/lenovo/J706F` directory. Run from the Android source root.
 
-Regenerate the vendor tree if it predates the display and speaker inputs.
+Regenerate the vendor tree for the S630601 remote storage input. Extraction
+checks the original executable and the output hash after redirecting its
+partition paths to tmpfs. The device stages four modem partitions using
+read-only descriptors at boot. The serving process can change its private
+RAM files only. Those changes do not survive reboot. Do not use an
+unmodified server in this configuration. Starting the modem without a
+registered remote filesystem server previously triggered the modem watchdog
+and a system panic. Keep the CNSS and peripheral votes gated on the local
+QMI registration. The local QRTR file service supplies WLAN firmware.
+The Wi-Fi HAL owns module loading. Its initial station/P2P or AP interface
+combinations use the same chip mode ID as the driver's dynamic matrix.
+The station-only supplicant overlay keeps the vendor AIDL service from
+registering wlan0 as its P2P management interface.
+
+The sensor registry is seeded from the read-only factory tree. A bind mount
+redirects registry updates, including the temporary file in the parent
+directory, to RAM. Speaker initialization reads each channel's factory
+record locally. It validates all four words before loading CAL_R and checks
+the mixer readback. It never substitutes a calibration or enables the
+amplifiers. Channels 1 and 3 use the right slot and 2 and 4 the left slot
+at startup, matching the ROW default. Rotation is a separate test.
+
+The Cherokee Bluetooth HAL uses the board UART and power
+device, with software A2DP through the Android Bluetooth audio provider.
+Keep device-specific calibration and addresses out of the vendor tree.
+
 The CAF display stack opens `libsdedrm.so` at runtime. The four CS35L41
 amplifiers share one protection image and use separate tuning and switch
 files. The ROW image supplies three switch profiles per speaker. Keep
@@ -56,14 +81,18 @@ factory calibration on the device. Verify protection on all four amplifiers
 before playback. The target-files check verifies both DRM libraries and
 all 17 speaker firmware and switch files, `lib/libspkrprot.so` and
 `etc/mixer_paths_idp.xml` against the ROW hashes in both the staging tree and
-the expanded vendor image. Build the Android host tool with `m debugfs`
+the expanded vendor image. It also checks the internal codec map, CNSS
+daemon, Bluetooth service and its dynamically loaded HALs. Build the
+Android host tool with `m debugfs`
 before running the check.
 
 Set `MANIFEST_DIR` to the separate [local manifest checkout](https://github.com/DegreeCode/android_local_manifests_TB-J706F/tree/next).
-Its `J706F.xml` selects all eight Git revisions. Keep their Git metadata.
-Before lunch, check and apply the five Git patches from the Android root.
+Its `J706F.xml` selects the paired Git revisions. Keep their Git metadata.
+Before lunch, check and apply the platform Git patches from the Android root.
 They update ART, Connectivity, the CAF display allocator and empty QoS
-votes, the Boot Control AIDL interface and Lineage Recovery. The preflight
+votes, Boot Control, Lineage Recovery, SettingsLib and the sensor service.
+SettingsLib reads the Wi-Fi address off the UI thread. The Multi-HAL
+init service handles requests for the HIDL 2.1 sensor interface. The preflight
 rejects unexpected edits to touched files and partial ART or Connectivity
 updates. A repeat invocation applies only pending changes.
 
@@ -116,6 +145,12 @@ contexts and kernel modules from the same product build. Only
 `/vendor/lib/modules/wlan.ko` carries the dedicated driver type.
 The image builder must apply that label to the inode. Copying a module
 over a file in a previously assembled image can keep an old label.
+
+The dual-role port service handles cable roles. The QTI USB gadget HAL
+owns composition and UDC binding. Its FunctionFS endpoints for ADB, MTP and
+PTP are prepared in `system_ext`. Keep USB debugging under the user's
+control and test authorization with a new host. Test reconnection and
+switching USB modes independently of recovery, which has its own init rules.
 
 The product enables userfaultfd GC because the kernel provides
 userfaultfd and MREMAP_DONTUNMAP. ART still checks runtime support and

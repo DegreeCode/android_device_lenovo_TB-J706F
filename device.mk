@@ -10,6 +10,9 @@ TARGET_IS_TABLET := true
 TARGET_SCREEN_WIDTH := 2560
 TARGET_SCREEN_HEIGHT := 1600
 
+# Without a device heap profile ART caps even system_server at 16 MiB.
+$(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)
+
 # Revanta 4.14 exposes ION. The default libion only returns errors.
 # This switch also enables the ION backend in libdmabufheap.
 $(call soong_config_set_bool,libion,legacy_impl,true)
@@ -57,8 +60,6 @@ PRODUCT_PACKAGES += \
     vendor_dsp_mountpoint \
     vendor_firmware_mnt_mountpoint
 
-PRODUCT_PACKAGES += vendor.lineage.health-service.default
-
 # CAF display modules provide the composer, mapper and allocator manifests.
 PRODUCT_PACKAGES += \
     android.hardware.graphics.composer@2.4-service \
@@ -92,5 +93,6 @@ $(call inherit-product, device/lenovo/J706F/configs/security/security.mk)
 $(call inherit-product, device/lenovo/J706F/configs/power/power.mk)
 $(call inherit-product, device/lenovo/J706F/configs/wifi/wifi.mk)
 $(call inherit-product, device/lenovo/J706F/configs/audio/audio.mk)
+PRODUCT_PACKAGES += j706f-speaker j706f-registry j706f-radio-stage j706f-radio-ready
 $(call inherit-product, device/lenovo/J706F/configs/peripherals/peripherals.mk)
 $(call inherit-product, vendor/lenovo/J706F/J706F-vendor.mk)
