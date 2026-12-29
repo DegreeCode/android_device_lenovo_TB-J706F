@@ -1,12 +1,23 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check the J706F module load rule and its file label before building."""
 from pathlib import Path
+import importlib.util
 import re
 import unittest
 
 DEVICE = Path(__file__).resolve().parents[1]
 POLICY = DEVICE / "sepolicy/vendor"
 WLAN_TYPE = "vendor_j706f_wlan_module"
+
+
+def tool(name):
+    spec = importlib.util.spec_from_file_location(name, DEVICE / "tools/d5" / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+wifi = tool("wifi")
 
 
 class WifiPolicyTest(unittest.TestCase):
@@ -29,6 +40,28 @@ class WifiPolicyTest(unittest.TestCase):
             for wrong in ("wlan.ko.old", "wlanXko", "wlan", "sub/wlan.ko", "modules.dep",
                           "wil6210.ko", "wcd_core_dlkm.ko"):
                 self.assertIsNone(patterns[0].fullmatch(root + "/lib/modules/" + wrong))
+
+    def test_context_order_and_type_selectors(self):
+        text = (POLICY / "file_contexts").read_text()
+        wifi.check_label(text)
+        wrong = "u:object_r:vendor_file:s0"
+        for path in (r"/vendor/lib/modules/wlan\.ko",
+                     r"/system/vendor/lib/modules/wlan\.ko"):
+            with self.assertRaises(ValueError):
+                wifi.check_label(text + f"{path} {wrong}\n")
+            wifi.check_label(f"{path} {wrong}\n" + text)
+        with self.assertRaises(ValueError):
+            wifi.check_label(text + r"/vendor/lib/modules/.* " + wrong + "\n")
+        wifi.check_label(text + r"/vendor/lib/modules/wlan\.ko -d " + wrong + "\n")
+        with self.assertRaises(ValueError):
+            wifi.check_label(text + r"/vendor/lib/modules/wlan\.ko -- " + wrong + "\n")
+        line = r"/(vendor|system/vendor)/lib/modules/wlan\.ko"
+        expected = f"u:object_r:{WLAN_TYPE}:s0"
+        wifi.check_label(f"{line} -- {expected}\n")
+        with self.assertRaisesRegex(ValueError, "only label"):
+            wifi.check_label(f"/vendor/lib/modules/.* {expected}\n" + text)
+        with self.assertRaises(ValueError):
+            wifi.check_label(f"{line} -d {expected}\n")
 
     def test_module_permissions(self):
         rules = (POLICY / "hal_wifi_default_wlan.te").read_text()

@@ -68,7 +68,7 @@ if "$kernel_only"; then
     exit 0
 fi
 python3 -IB "$tools/dt.py" --product-out "$product" --report "$report/dt.json"
-python3 -IB "$tools/boot.py" --product "$product" --json "$report/boot.json"
+python3 -IB "$tools/boot.py" --product "$product" --variant "${TARGET_BUILD_VARIANT:-userdebug}" --json "$report/boot.json"
 python3 -IB "$tools/partitions.py" --images "$product" --avbtool external/avb/avbtool.py \
     --boot-only >"$report/footers.json"
 (cd "$product" && sha256sum boot.img recovery.img dtb.img dtbo.img kernel \

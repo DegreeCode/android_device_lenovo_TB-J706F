@@ -71,7 +71,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_VENDOR_PROPERTIES += ro.hardware.egl=adreno ro.hardware.vulkan=adreno
 
 # Keep the Adreno and HWC client target linear while bringing up the ROW panel.
-# The CAF alignment query is paired with this setting in integrate_sources.py.
+# The CAF alignment query is paired with this setting in the local manifest display patch.
 PRODUCT_VENDOR_PROPERTIES += \
     vendor.gralloc.disable_ubwc=1 \
     vendor.display.disable_skip_validate=1

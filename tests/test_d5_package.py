@@ -44,7 +44,7 @@ def synthetic_target():
             "dynamic_partition_list": "product system system_ext vendor",
         }),
         "SYSTEM/build.prop": properties({
-            "ro.build.version.sdk": "37", "ro.build.date.utc": "1000",
+            "ro.build.type": "userdebug", "ro.build.version.sdk": "37", "ro.build.date.utc": "1000",
             "ro.build.version.incremental": "test", "ro.build.version.security_patch": "2026-01-01",
         }),
     }
@@ -98,9 +98,10 @@ class PackageTest(unittest.TestCase):
         pins = pkg.runtime_pins()
         entries = (TREE / "row-files.sha256").read_text().splitlines()
         expected = {"VENDOR/" + path[7:]: digest for digest, path in map(str.split, entries)
-                    if path.endswith("/libsdedrm.so") or path.startswith(
+                    if path.endswith(("/libsdedrm.so", "/libspkrprot.so", "/mixer_paths_idp.xml"))
+                    or path.startswith(
                         ("vendor/firmware/cs35l41-", "vendor/firmware/spk"))}
-        self.assertEqual(len(expected), 19)
+        self.assertEqual(len(expected), 21)
         self.assertEqual(pins, expected)
         data = {name: name.encode() for name in pins}
         fixture = {name: hashlib.sha256(blob).hexdigest() for name, blob in data.items()}
@@ -120,6 +121,25 @@ class PackageTest(unittest.TestCase):
                 with self.assertRaisesRegex(pkg.InvalidPackage, "Wrong ROW runtime dependency"):
                     check()
                 data[name] = original
+
+    def test_boot_control_files_bound_to_vendor(self):
+        files = {
+            "VENDOR/bin/hw/android.hardware.boot-service.qti":
+                b"\x7fELF\x02\x01" + bytes(12) + b"\xb7\0UFS query ioctl failed",
+            "VENDOR/etc/init/android.hardware.boot-service.qti.rc": (
+                b"service vendor.boot-qti /vendor/bin/hw/android.hardware.boot-service.qti\n"
+                b"    class early_hal\n    user root\n    group root\n"
+                b"    interface aidl android.hardware.boot.IBootControl/default\n"),
+            "VENDOR/etc/init/hw/init.qcom.rc": (TREE / "rootdir/etc/init.qcom.rc").read_bytes(),
+        }
+        archive(self.target, files)
+        with zipfile.ZipFile(self.target) as z:
+            self.assertEqual(pkg.boot_control_pins(z),
+                             {k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
+        for path in files:
+            archive(self.target, {**files, path: b"stale"})
+            with self.subTest(path=path), zipfile.ZipFile(self.target) as z, self.assertRaises(pkg.InvalidPackage):
+                pkg.boot_control_pins(z)
 
     def test_display_properties(self):
         for partition, props in pkg.DISPLAY_PROPERTIES.items():
@@ -202,6 +222,12 @@ class PackageTest(unittest.TestCase):
         with self.assertRaisesRegex(pkg.InvalidPackage, "Conflicting boot"):
             self.inspect(avbtool=self.folder / "avbtool.py", partition_report=self.folder / "avb.json")
 
+    def test_reject_mismatched_variant(self):
+        key = "META/misc_info.txt"
+        self.data[key] = self.data[key].replace("userdebug", "user")
+        with self.assertRaisesRegex(pkg.InvalidPackage, "build type"):
+            self.inspect()
+
     def test_wrong_model(self):
         key = "PRODUCT/etc/build.prop"
         self.data[key] = self.data[key].replace("TB-J706F", "other")
@@ -248,34 +274,78 @@ class PackageTest(unittest.TestCase):
 
     def test_crosscheck_full_reports(self):
         images = self.inspect()
+        tool = self.folder / "avbtool.py"
+        tool.write_bytes(b"test tool")
         partition_file = self.folder / "partitions.json"
         boot_file = self.folder / "boot.json"
         system = pkg.properties(self.data["SYSTEM/build.prop"].encode())
         boot = {name: dict(images[name], os_version=[17, 0, 0], patch_month="2026-01")
                 for name in ("boot", "recovery", "dtbo")}
+        boot.update(scope="target-files", variant="userdebug", target_files_sha256="target",
+                    kernel_release=pkg.sibling("boot").RELEASE,
+                    boot_control={"sg_markers_verified": True, "init_services_verified": True})
         boot_file.write_text(json.dumps(boot))
-        report = {"scope": "avb-and-super", "lp": {"expanded_bytes": 12884901888},
+        lp = {"expanded_bytes": 12884901888, "metadata_copies": 6, "group_budget_bytes": pkg.GROUP_SIZE,
+              "per_slot_image_bytes": sum(images[name]["bytes"] for name in pkg.LOGICAL)}
+        report = {"scope": "avb-and-super", "target_files_sha256": "target", "lp": lp,
                   "verified_chain": True, "images": {name: dict(image, expanded_bytes=image["bytes"],
                   expanded_sha256=image["sha256"]) for name, image in images.items()}}
+        report["avbtool_sha256"] = pkg.sha256(tool)
         report["images"]["vbmeta"]["rollback_index"] = 0
         report["images"]["vbmeta_system"]["rollback_index"] = 1691193600
         partition_file.write_text(json.dumps(report))
-        self.assertEqual(set(pkg.crosscheck_reports(images, boot_file, partition_file, system)),
+        self.assertEqual(set(pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)),
                          {"boot", "partitions"})
+        with self.assertRaisesRegex(pkg.InvalidPackage, "final target-files"):
+            pkg.crosscheck_reports(images, boot_file, partition_file, system, "other", tool)
+        for obj, field, bad in ((boot, "kernel_release", "other"),
+                                (boot["boot_control"], "sg_markers_verified", False),
+                                (lp, "metadata_copies", 1), (lp, "per_slot_image_bytes", 0)):
+            with self.subTest(field=field), patch.dict(obj, {field: bad}):
+                boot_file.write_text(json.dumps(boot))
+                partition_file.write_text(json.dumps(report))
+                with self.assertRaisesRegex(pkg.InvalidPackage, "Incomplete"):
+                    pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
+        boot_file.write_text(json.dumps(boot))
+        # A sparse physical member has both a packed and an expanded digest.
+        dtbo = report["images"]["dtbo"]
+        images["dtbo"]["archive_sha256"] = dtbo["sha256"] = "sparse"
+        partition_file.write_text(json.dumps(report))
+        pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
+        dtbo["expanded_sha256"] = "different"
+        partition_file.write_text(json.dumps(report))
+        with self.assertRaisesRegex(pkg.InvalidPackage, "AVB/LP report"):
+            pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
+        dtbo["expanded_sha256"] = images["dtbo"]["sha256"]
+        partition_file.write_text(json.dumps(report))
+        tool.write_bytes(b"different tool")
+        with self.assertRaisesRegex(pkg.InvalidPackage, "different avbtool"):
+            pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
+        tool.write_bytes(b"test tool")
         for index in (0, 1796083200):
             report["images"]["vbmeta_system"]["rollback_index"] = index
             partition_file.write_text(json.dumps(report))
             with self.assertRaisesRegex(pkg.InvalidPackage, "rollback index"):
-                pkg.crosscheck_reports(images, boot_file, partition_file, system)
+                pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
         report["images"]["vbmeta_system"]["rollback_index"] = 1691193600
         partition_file.write_text(json.dumps(report))
         with self.assertRaisesRegex(pkg.InvalidPackage, "Boot metadata"):
             pkg.crosscheck_reports(images, boot_file, partition_file,
-                                   {"ro.build.version.security_patch": "2023-08-05"})
+                                   {**system, "ro.build.version.security_patch": "2023-08-05"}, "target", tool)
+        boot["variant"] = system["ro.build.type"] = "user"
+        boot_file.write_text(json.dumps(boot))
+        report["images"]["vbmeta"]["public_key_sha256"] = "a" * 64
+        report["images"]["vbmeta_system"]["public_key_sha256"] = "b" * 64
+        partition_file.write_text(json.dumps(report))
+        with self.assertRaisesRegex(pkg.InvalidPackage, "rollback index"):
+            pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
+        report["images"]["vbmeta_system"]["rollback_index"] = 1767225600
+        partition_file.write_text(json.dumps(report))
+        pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
         report["images"]["vendor"]["expanded_sha256"] = "changed"
         partition_file.write_text(json.dumps(report))
         with self.assertRaisesRegex(pkg.InvalidPackage, "AVB/LP report"):
-            pkg.crosscheck_reports(images, boot_file, partition_file, system)
+            pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
 
     def test_ota_metadata(self):
         system = pkg.properties(self.data["SYSTEM/build.prop"].encode())
@@ -326,28 +396,32 @@ class PackageTest(unittest.TestCase):
             with self.subTest(code=code), patch.object(pkg.subprocess, "run",
                     return_value=subprocess.CompletedProcess([], code, stdout=b"")):
                 with self.assertRaises(pkg.InvalidPackage):
-                    pkg.verify_signatures(self.folder, cert, self.target, 3)
+                    pkg.verify_signatures(self.folder, cert, self.target)
 
-    def test_negative_control_only_changes_copy(self):
+    def test_ota_signatures_checked_once(self):
         cert = self.folder / "fixture.x509.pem"
         cert.write_bytes(b"fixture")
-        self.target.write_bytes(b"sample")
         result = b"Whole package signature VERIFIED\nPayload signatures VERIFIED"
+        with patch.object(pkg, "run", return_value=result) as run:
+            pkg.verify_signatures(self.folder, cert, self.target)
+        run.assert_called_once_with([self.folder / "check_ota_package_signature", cert, self.target])
 
-        def checker(command, **kwargs):
-            content = command[-1].read_bytes()
-            if command[-1] == self.target:
-                return subprocess.CompletedProcess([], 0, stdout=result)
-            self.assertEqual(content, b"samqle")
-            return subprocess.CompletedProcess([], 1, stdout=b"AssertionError: Verification failed.")
-
-        with patch.object(pkg.subprocess, "run", side_effect=checker):
-            pkg.verify_signatures(self.folder, cert, self.target, 3)
-        self.assertEqual(self.target.read_bytes(), b"sample")
-        with patch.object(pkg.subprocess, "run",
-                          return_value=subprocess.CompletedProcess([], 0, stdout=result)):
-            with self.assertRaisesRegex(pkg.InvalidPackage, "negative control"):
-                pkg.verify_signatures(self.folder, cert, self.target, 3)
+    def test_target_vintf_rejects_skipped_check_or_wrong_archive(self):
+        vintf = pkg.sibling("vintf")
+        boot = pkg.sibling("boot")
+        with patch.object(pkg, "sibling", side_effect={"vintf": vintf, "boot": boot}.__getitem__), \
+                patch.object(vintf, "check_target") as check:
+            check.return_value = {"compatible": True, "sha256": "target", "kernel_release": boot.RELEASE}
+            self.assertEqual(pkg.check_vintf(self.target, self.folder, TREE, "target"), check.return_value)
+            check.assert_called_once_with(self.folder, self.target, fcm_root=TREE / vintf.FCM_DIR)
+            with self.assertRaises(pkg.InvalidPackage):
+                pkg.check_vintf(self.target, self.folder, TREE, "other")
+            with patch.dict(check.return_value, kernel_release="4.14.357-revanta.2026.12.01"):
+                with self.assertRaises(pkg.InvalidPackage):
+                    pkg.check_vintf(self.target, self.folder, TREE, "target")
+            check.return_value["compatible"] = False
+            with self.assertRaises(pkg.InvalidPackage):
+                pkg.check_vintf(self.target, self.folder, TREE, "target")
 
 
 if __name__ == "__main__":

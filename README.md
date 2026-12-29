@@ -27,8 +27,8 @@ relock with modified images installed. Expect data loss on relocking.
 Use the paired revisions from
 [J706F.xml](https://github.com/DegreeCode/android_local_manifests_TB-J706F/blob/next/J706F.xml).
 The device tree lives at `device/lenovo/J706F`. The kernel source at
-`kernel/lenovo/sm6150` is Revanta `4.14.357.revanta.2026.12.26`
-(`8c1bb7628c31`). The ROM uses the release string
+`kernel/lenovo/sm6150` is Revanta `4.14.357.revanta.2026.12.26`.
+The ROM uses the release string
 `4.14.357-revanta.2026.12.26` for checkvintf and adds XZ decompression
 for the ROW boot and recovery ramdisks. Use a clean output directory
 when changing kernel profiles. Build all 44 signed modules with this
@@ -53,25 +53,18 @@ amplifiers share one protection image and use separate tuning and switch
 files. The ROW image supplies three switch profiles per speaker. Keep
 factory calibration on the device. Verify protection on all four amplifiers
 before playback. The target-files check verifies both DRM libraries and
-all 17 speaker files against the ROW hashes in both the staging tree and
+all 17 speaker firmware and switch files, `lib/libspkrprot.so` and
+`etc/mixer_paths_idp.xml` against the ROW hashes in both the staging tree and
 the expanded vendor image. Build the Android host tool with `m debugfs`
 before running the check.
 
-Use the [pinned platform revisions](tools/d5/platform-revisions.json)
-from the matching local manifest. Keep the Git metadata for the
-kernel and these three projects. Run the source check before lunch.
-The first invocation reports the plan.
-The second applies the ART and Connectivity patches, updates the CAF
-display allocator, adds the AIDL interface to the normal service in
-`hardware/qcom-caf/bootctrl`, and keeps the Lineage Recovery data
-format override scoped to userdata.
-The tool checks the 17 platform files against [the integration hashes](tools/d5/integrated.sha256).
-It checks the original or integrated versions of the service rc,
-`hardware/qcom-caf/sm8150/display/sdm/libs/hwc2/hwc_buffer_allocator.cpp`,
-`bootable/recovery/recovery_main.cpp` and
-`bootable/recovery/install/wipe_data.cpp` independently. Rerun both
-commands on an existing checkout to apply only the missing edits.
-Unexpected inputs and partial ART or Connectivity updates fail preflight.
+Set `MANIFEST_DIR` to the separate [local manifest checkout](https://github.com/DegreeCode/android_local_manifests_TB-J706F/tree/next).
+Its `J706F.xml` selects all eight Git revisions. Keep their Git metadata.
+Before lunch, check and apply the five Git patches from the Android root.
+They update ART, Connectivity, the CAF display allocator and empty QoS
+votes, the Boot Control AIDL interface and Lineage Recovery. The preflight
+rejects unexpected edits to touched files and partial ART or Connectivity
+updates. A repeat invocation applies only pending changes.
 
 The display change makes the HWC framebuffer alignment query use the
 same GPU render and composer usage bits as Android 17 FramebufferSurface.
@@ -102,10 +95,10 @@ kit=kernel/lenovo/sm6150/scripts/tb-j706f
 python3 -B "$device/extract-files.py" "${ROW_DUMP:?}"
 python3 -B "$kit/toolchain.py" "$PWD/prebuilts/revanta" --profile a17
 install -Dm755 "$(command -v libdeflate-gzip)" prebuilts/revanta/tools/bin/libdeflate-gzip
-python3 -IB "$device/tools/d5/integrate_sources.py"
-python3 -IB "$device/tools/d5/integrate_sources.py" --apply
+python3 -B "${MANIFEST_DIR:?}/apply_platform.py"
+python3 -B "${MANIFEST_DIR:?}/apply_platform.py" --apply
 python3 -IB "$device/tools/d5/fbe.py"
-export BUILD_USERNAME=builder BUILD_HOSTNAME=builder
+export BUILD_USERNAME=builder BUILD_HOSTNAME=j706f.local
 source build/envsetup.sh
 source vendor/lineage/vars/aosp_target_release
 lunch "lineage_J706F-${aosp_target_release}-userdebug"
@@ -165,31 +158,67 @@ bash "$device/tools/d5/verify_boot.sh" "$config" "$ref/image-report"
 
 The image check looks for the CAF SCSI generic implementation in both
 boot control services and checks the recovery bootdevice link rule.
-Only a hardware test can confirm a slot change. For full AVB validation,
-pass `--system-rollback 1691193600` to `partitions.py` independently of
-the Android security patch date. Give `package.py` both the boot and
-partition reports to check the final images against these settings.
+Only a hardware test can confirm a slot change.
 
-### Checking two DTBO copies in target-files
+### Final target-files and OTA
 
-Use the final `IMAGES/dtbo.img` for the signed chain and OTA. When
-`PREBUILT_IMAGES/dtbo.img` has a different hash, run `package.py` with
-both reports and the matching Android source root. The checker requires
-the pinned avbtool, verifies each salted hash and compares the complete
-table, padding, properties and AVB layout. Only the salt, digest and
-their derived lengths may differ. Other conflicting images fail.
+Create both reports from the same final target-files ZIP. Releasetools
+may change the AVB salt of `IMAGES/dtbo.img`. The product staging report
+can then describe `PREBUILT_IMAGES/dtbo.img` instead. The signed chain
+and OTA must use the final image. The verifier checks both salted digests
+and compares the table, padding, properties and AVB layout. Only the
+salt, digest and their derived lengths may differ.
 
-Run these checks on a host with the Android tools, the full AVB report
-and the independently trusted OTA certificate. For the fault tests,
-use a target-files archive containing the differently salted pair.
+Use an Android build host with room for the extracted images and a rebuilt
+super image. Allow scratch space for sparse expansion. Use OpenSSL and
+Python protobuf 4.25 or newer in the interpreter running with `-I`. Supply
+independently trusted SHA-256 digests of the AVB public key blobs and the
+public OTA certificate. The following commands
+are for the development build. Keep the matching `external/avb/avbtool.py`
+in place throughout verification.
 
 ```bash
+m build_super_image lpmake lpdump simg2img debugfs checkvintf check_target_files_vintf
+m apexd_host aprotoc check_ota_package_signature delta_generator ota_extractor
+export PATH="$PWD/out/host/linux-x86/bin:$PATH"
+mkdir "$ref/final"
+python3 -IB "$device/tools/d5/boot.py" --product "$ANDROID_PRODUCT_OUT" \
+  --target-files "$target_files" --json "$ref/final/boot.json"
+python3 -IB "$device/tools/d5/partitions.py" --target-files "$target_files" \
+  --root-key-sha256 "${root_key_sha256:?}" --system-key-sha256 "${system_key_sha256:?}" \
+  --system-rollback 1691193600 >"$ref/final/avb.json"
 python3 -IB "$device/tools/d5/package.py" --target-files "$target_files" \
-  --boot-report "$ref/image-report/boot.json" --partition-report "$ref/avb.json" \
+  --boot-report "$ref/final/boot.json" --partition-report "$ref/final/avb.json" \
   --ota "$ota" --certificate "$ota_public_cert"
-python3 -IB "$device/tests/check_dtbo_pair.py" --target-files "$target_files" \
-  --partition-report "$ref/avb.json"
 ```
+
+The package check matches the Boot Control service binary and both init
+files in the ZIP against the expanded vendor image. It also checks the
+packaged kernel release and Android T 4.14 configuration, then requires
+a compatible kernel-aware verdict from `check_target_files_vintf`. To exercise DTBO fault cases on
+disposable copies when the two salts differ, run the separate test.
+
+```bash
+python3 -IB "$device/tests/check_dtbo_pair.py" --target-files "$target_files" \
+  --partition-report "$ref/final/avb.json"
+```
+
+### Release gates
+
+Keep development builds on `userdebug`. Before release, verify initial
+encryption on an empty test device and verify unlock after reboot. Record
+which wrapped-key path vold actually uses before changing either fstab
+or the FBE verifier. Keep the amplifier guards enabled until protection
+initializes on all four CS35L41 devices.
+
+A `user` build requires distinct externally managed `J706F_AVB_ROOT_KEY`
+(RSA-4096) and `J706F_AVB_SYSTEM_KEY` (RSA-2048) paths. Keep private keys
+outside the repository. The system rollback index uses the platform SPL
+at midnight UTC. Pass `--variant user` to boot.py and replace
+`--system-rollback 1691193600` with `--release-spl YYYY-MM-DD` in
+partitions.py. Supply both release public key digests. Review the
+rollback policy before any deployment. These checks do not authorize
+flashing or relocking.
 
 ## Platform checks
 

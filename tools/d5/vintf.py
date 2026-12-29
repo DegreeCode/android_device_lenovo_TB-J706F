@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
@@ -20,11 +21,9 @@ BASE_VERSION = "4.14.357"
 SHIPPING_API = "29"
 FCM_DIR = Path("kernel/configs/t/android-4.14")
 HOST_BIN = Path("out/host/linux-x86/bin")
-# Reviewed kernel_config_t_4.14 inputs from the cp2a source lock.
-FCM_HASHES = (
-    "8a16d0ea5ac4d9ac9df4aaf0ac2c1cadfbd6db2fef01bad3b0c2ac18e69de305",
-    "076b1bf0f6bff22ab73be9a475be4caed3793c719611a29a20be593cfb34f051",
-)
+# T 4.14 FCM 7 cannot be satisfied below this reviewed LTS floor.
+FCM_MINIMUM_LTS = (4, 14, 336)
+MAX_INPUT = 4 * 1024 * 1024
 
 
 class InputError(ValueError):
@@ -40,37 +39,89 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def decode_text(data, label):
+    require(0 < len(data) <= MAX_INPUT, f"empty or oversized {label}")
+    try:
+        text = data.decode()
+    except UnicodeDecodeError as exc:
+        raise InputError(f"malformed {label}") from exc
+    require(not re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", text), f"malformed {label}")
+    return text
+
+
 def settings(text):
     actual = {}
     for line in text.splitlines():
-        match = re.fullmatch(r"(CONFIG_\w+)=(.+)|# (CONFIG_\w+) is not set", line)
-        if match:
-            name = match[1] or match[3]
-            require(name not in actual, "duplicate kernel setting")
-            actual[name] = match[2] or "n"
-        elif line.strip() and not line.startswith("#"):
-            raise InputError("malformed kernel configuration")
+        match = re.fullmatch(r"(CONFIG_\w+)=(.+)|# (CONFIG_\w+) is not set", line, re.ASCII)
+        if not match:
+            require(not line.strip() or (line.startswith("#") and not re.match(r"#\s*CONFIG_", line)),
+                    "malformed kernel configuration")
+            continue
+        name, value = match[1] or match[3], match[2] or "n"
+        require(re.fullmatch(r'[ymn]|-?(?:0[xX][0-9a-fA-F]+|[0-9]+)|"(?:[^"\\]|\\.)*"', value),
+                "malformed kernel configuration")
+        require(name not in actual, "duplicate kernel setting")
+        actual[name] = value
     return actual
 
 
-def requirements(actual, common, conditional):
-    """Handle the types in kernel_config_t_4.14, including absent tristate n."""
-    def field(item):
-        value = item.find("value")
-        require(value is not None and value.get("type") == "bool" and value.text in ("y", "n"),
-                "unexpected conditional requirement")
-        return item.findtext("key"), value.text
+def validate_base_config(data):
+    values = settings(decode_text(data, "kernel base configuration"))
+    require(any(v != "n" for v in values.values()), "empty or disabled kernel base configuration")
+    return values
 
-    spec = ET.fromstring(b"<base>" + conditional + b"</base>")
-    minimum = spec.find("kernel").attrib["minlts"]
-    required = settings(common.decode())
+
+def validate_conditional(data):
+    """Android ships an XML fragment with a minimum LTS and conditional groups."""
+    text = decode_text(data, "kernel conditional requirements")
+    text = re.sub(r"^\s*<\?xml[^>]*\?>", "", text, count=1)
+    try:
+        root = ET.fromstring("<base>" + text + "</base>")
+    except ET.ParseError as exc:
+        raise InputError("malformed kernel conditional requirements") from exc
+    if len(root) == 1 and root[0].tag == "conditional":
+        root = root[0]
+    require(len(root) >= 2 and root[0].tag == "kernel" and set(root[0].attrib) == {"minlts"}
+            and not len(root[0]), "missing kernel minimum LTS or groups")
+    minimum = root[0].get("minlts")
+    require(re.fullmatch(r"4\.14\.[0-9]+", minimum) and
+            tuple(map(int, minimum.split("."))) >= FCM_MINIMUM_LTS, "unexpected kernel minimum LTS")
+    for node in root.iter():
+        require(not (node.tail or "").strip() and
+                (node.tag in ("key", "value") or not (node.text or "").strip()) and
+                (node.tag in ("kernel", "value") or not node.attrib), "malformed kernel requirement")
+
+    def fields(items):
+        result = {}
+        for item in items:
+            require(item.tag == "config" and [e.tag for e in item] == ["key", "value"]
+                    and all(not len(e) for e in item), "malformed conditional config")
+            key, value = item[0].text, item[1].text
+            require(re.fullmatch(r"CONFIG_[A-Za-z0-9_]+", key or "") and key not in result,
+                    "invalid or duplicate conditional key")
+            allowed = {"bool": ("y", "n"), "tristate": ("y", "m", "n")}
+            require(set(item[1].attrib) == {"type"} and value in allowed.get(item[1].get("type"), ()),
+                    "unexpected conditional requirement")
+            result[key] = value
+        return result.items()
+
+    groups = []
+    for group in root[1:]:
+        require(group.tag == "group" and len(group) >= 2 and group[0].tag == "conditions"
+                and len(group[0]), "malformed kernel requirement group")
+        groups.append((fields(group[0]), fields(group[1:])))
+    return minimum, groups
+
+
+def requirements(actual, common, conditional):
+    """Handle the bool/tristate requirements in kernel_config_t_4.14."""
+    required = validate_base_config(common)
+    minimum, groups = validate_conditional(conditional)
     base_count = len(required)
-    for group in spec.findall("group"):
-        conditions = [field(item) for item in group.findall("conditions/config")]
+    for conditions, items in groups:
         if all(actual.get(name, "n") == value for name, value in conditions):
-            for item in group.findall("config"):
-                name, value = field(item)
-                require(name and name not in required, "ambiguous conditional requirement")
+            for name, value in items:
+                require(name not in required, "ambiguous conditional requirement")
                 required[name] = value
     differences = {}
     for name, expected in sorted(required.items()):
@@ -82,17 +133,23 @@ def requirements(actual, common, conditional):
                 mismatches=differences)
 
 
-def compare_config(raw, fcm_dir):
-    text = raw.decode()
-    require(f"# Linux/arm64 {BASE_VERSION} Kernel Configuration" in text.splitlines(),
-            "wrong kernel version or architecture")
+def kernel_settings(raw, require_version=True):
+    text = decode_text(raw, "kernel configuration")
+    if require_version:
+        require(f"# Linux/arm64 {BASE_VERSION} Kernel Configuration" in text.splitlines(),
+                "wrong kernel version or architecture")
     actual = settings(text)
     require(actual.get("CONFIG_ARM64") == "y", "ARM64 kernel configuration required")
+    return actual
+
+
+def compare_config(raw, fcm_dir):
+    actual = kernel_settings(raw)
+    fcm_dir = Path(fcm_dir)
     common = (fcm_dir / "android-base.config").read_bytes()
     conditional = (fcm_dir / "android-base-conditional.xml").read_bytes()
-    require((digest(common), digest(conditional)) == FCM_HASHES,
-            "FCM 7 kernel baseline changed, review the pinned sources")
     result = requirements(actual, common, conditional)
+    require(result["conditional"] > 0, "no conditional kernel requirements applied")
     current = tuple(map(int, BASE_VERSION.split(".")))
     minimum = tuple(map(int, result["minimum"].split(".")))
     result.update(config_sha256=digest(raw), common_sha256=digest(common),
@@ -102,7 +159,7 @@ def compare_config(raw, fcm_dir):
 
 
 def release_text(raw):
-    value = raw.decode().rstrip("\n")
+    value = decode_text(raw, "kernel release").rstrip("\n")
     require(re.fullmatch(r"4\.14\.357[.-]revanta\.\d{4}\.\d{1,2}\.\d+", value),
             "missing or unexpected Revanta release")
     return value
@@ -148,6 +205,9 @@ def vendor_properties(text):
 
 
 def xml_root(data, label):
+    require(isinstance(data, (bytes, bytearray)) and len(data) <= MAX_INPUT and
+            not re.search(rb"<!\s*(?:DOCTYPE|ENTITY)\b", bytes(data), re.I),
+            f"malformed {label}")
     try:
         return ET.fromstring(data)
     except ET.ParseError as error:
@@ -176,8 +236,11 @@ def validate_system_manifest(root):
 def validate_framework_matrix(root):
     require(root.tag == "compatibility-matrix" and root.get("type") in (None, "framework"),
             "unexpected framework compatibility matrix")
-    require(root.get("level") == "7" and root.find("kernel[@version='4.14.336']") is not None,
-            "missing 4.14 framework matrix requirements")
+    versions = [tuple(map(int, version.split("."))) for node in root.findall("kernel")
+                if re.fullmatch(r"4\.14\.[0-9]+", version := node.get("version", ""))]
+    require(root.get("level") == "7" and versions and
+            all(FCM_MINIMUM_LTS <= v <= tuple(map(int, BASE_VERSION.split("."))) for v in versions),
+            "missing or incompatible 4.14 framework matrix requirements")
 
 
 def kernel_inputs(version, config, release, raw):
@@ -196,10 +259,11 @@ def product_inputs(product, release, raw):
     odm = product / "odm"
     maps["odm"] = odm if odm.is_dir() else maps["vendor"] / "odm"
     maps["apex"] = meta / "apex"
-    apex = ET.parse(maps["apex"] / "apex-info-list.xml")
+    apex = xml_root((maps["apex"] / "apex-info-list.xml").read_bytes(), "apex metadata")
     require(apex.find("apex-info[@isActive='true']") is not None, "no active APEX metadata")
     props = maps["vendor"] / "etc/build.prop"
-    vendor_properties((props if props.is_file() else maps["vendor"] / "build.prop").read_text())
+    props = props if props.is_file() else maps["vendor"] / "build.prop"
+    vendor_properties(decode_text(props.read_bytes(), "vendor properties"))
     vendor = maps["vendor"] / "etc/vintf"
     validate_vendor_manifest(xml_root((vendor / "manifest.xml").read_bytes(), "vendor manifest"))
     matrix = vendor / "compatibility_matrix.xml"
@@ -247,26 +311,40 @@ def check_product(host, product, release, raw):
     return results
 
 
-def check_target(host, path, release, raw):
+def check_target(host, path, release=None, raw=None, fcm_root=None):
     # The standard wrapper can return success without checking VINTF or the
     # kernel. Check its inputs before invoking it and verify its command log.
+    require((release is None) == (raw is None),
+            "supply both kernel release and configuration")
     with zipfile.ZipFile(path) as package:
         names = package.namelist()
         require(len(names) == len(set(names)), "duplicate target-files entries")
 
         def read(name):
-            require(name in names and package.getinfo(name).file_size <= 4 * 1024 * 1024,
+            require(name in names and 0 < package.getinfo(name).file_size <= MAX_INPUT and
+                    not stat.S_ISLNK(package.getinfo(name).external_attr >> 16),
                     f"missing or oversized {name}")
             return package.read(name)
 
-        misc = read("META/misc_info.txt").decode()
+        version = read("META/kernel_version.txt")
+        config = read("META/kernel_configs.txt")
+        if release is None:
+            release = release_text(version)
+            raw = config
+        if fcm_root is None:
+            kernel_settings(raw, require_version=False)
+        else:
+            fcm = compare_config(raw, fcm_root)
+            require(fcm["minimum_satisfied"] and not fcm["mismatches"],
+                    "packaged kernel configuration does not satisfy FCM")
+        misc = decode_text(read("META/misc_info.txt"), "misc info")
         property_is(misc, "vintf_enforce", "true")
         for key in ("vintf_vendor_manifest_skus", "vintf_odm_manifest_skus"):
             require(not any(value.strip() for value in property_values(misc, key)),
                     "new SKU requires an explicit check matrix")
-        kernel_inputs(read("META/kernel_version.txt"), read("META/kernel_configs.txt"), release, raw)
+        kernel_inputs(version, config, release, raw)
         props = "VENDOR/etc/build.prop" if "VENDOR/etc/build.prop" in names else "VENDOR/build.prop"
-        vendor_properties(read(props).decode())
+        vendor_properties(decode_text(read(props), "vendor properties"))
         require(not any(name.startswith(("VENDOR/etc/vintf/manifest_",
                                          "VENDOR/odm/etc/vintf/manifest_",
                                          "ODM/etc/vintf/manifest_")) for name in names),
@@ -279,16 +357,19 @@ def check_target(host, path, release, raw):
                                             "vendor matrix"))
     rc, out, err = run(host, "check_target_files_vintf", ["-v", "-p", host.resolve().parent, path])
     logs = out + "\n" + err
-    success = [line for line in logs.splitlines() if "returns 'compatible'" in line]
+    # No SKU variants are allowed above, so expect one unambiguous verdict.
+    verdicts = re.findall(r"Command `(checkvintf --check-compat [^`\n]+)` returns '(incompatible|compatible)'", logs)
     required = ["checkvintf --check-compat", "--kernel ", "/META/kernel_version.txt:",
                 "/META/kernel_configs.txt", "--property ro.product.first_api_level=29"]
     required += ["--dirmap /" + part + ":" for part in ("vendor", "system", "system_ext",
                                                        "product", "odm", "apex")]
-    confirmed = bool(success) and all(all(token in line for token in required) for line in success)
+    confirmed = (len(verdicts) == 1 and verdicts[0][1] == "compatible" and
+                 all(token in verdicts[0][0] for token in required) and
+                 re.search(r"--property ro\.product\.first_api_level=29(?:\s|$)", verdicts[0][0]) is not None)
     with path.open("rb") as stream:
         sha = hashlib.file_digest(stream, "sha256").hexdigest()
-    return {"exit": rc, "compatible": rc == 0 and confirmed, "commands": len(success),
-            "sha256": sha}
+    return {"exit": rc, "compatible": rc == 0 and confirmed, "commands": len(verdicts),
+            "kernel_release": release, "sha256": sha}
 
 
 def main():

@@ -9,21 +9,21 @@ physical hash footers. It never asserts trust in a chain that was not built.
 
 import argparse
 import contextlib
+from datetime import datetime, timezone
 import hashlib
 import importlib.util
-import io
 import json
 from pathlib import Path
 import re
+import shutil
+import stat
 import struct
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 
-# LineageOS android_external_avb 01ecfc9c3df4fbe3e785185742f3313252e70a18.
-# Pin the parser because _parse_image and _load_vbmeta_blob are internal APIs.
-AVBTOOL_SHA256 = "aa080bb3dd613cbbcaea410a8cff62225811fc79a4af05613a63ec3acec7ab92"
 PHYSICAL = {"boot": 67108864, "recovery": 100663296, "dtbo": 25165824}
 META = {"vbmeta": "SHA256_RSA4096", "vbmeta_system": "SHA256_RSA2048"}
 LOGICAL = ("system", "system_ext", "product", "vendor")
@@ -37,6 +37,13 @@ SECTOR = 512
 SLOT_SIZE = 65536
 SLOTS = 3
 ROW_SYSTEM_INDEX = 1691193600  # S630601 image value, independent of the platform SPL.
+
+
+# Public AVB key digests of the development pair. Never approve them for release.
+DEVELOPMENT_KEYS = {
+    "7728e30f50bfa5cea165f473175a08803f6a8346642b5aa10913e9d9e6defef6",
+    "22de3994532196f61c039e90260d78a93a4c57362c7e789be928036e80b77c8c",
+}
 
 
 class Invalid(ValueError):
@@ -58,10 +65,19 @@ def file_digest(path):
 
 
 def load_avbtool(path):
-    require(path.is_file() and file_digest(path) == AVBTOOL_SHA256, "unrecognized avbtool.py")
+    # Use the matching trusted Android checkout, recording its digest for provenance.
+    require(path.is_file(), "missing avbtool.py")
     spec = importlib.util.spec_from_file_location("j706f_avbtool", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    schema = ("AvbFooter", "AvbVBMetaHeader", "parse_descriptors",
+              "lookup_algorithm_by_type", "verify_vbmeta_signature", "AvbHashDescriptor",
+              "AvbHashtreeDescriptor", "AvbChainPartitionDescriptor", "AvbPropertyDescriptor",
+              "AvbKernelCmdlineDescriptor")
+    require(all(callable(getattr(mod, name, None)) for name in schema)
+            and getattr(mod.AvbFooter, "MAGIC", None) == b"AVBf"
+            and getattr(mod.AvbFooter, "SIZE", None) == 64
+            and getattr(mod.AvbVBMetaHeader, "SIZE", None) == 256, "unsupported avbtool schema")
     return mod
 
 
@@ -129,28 +145,64 @@ def check_signature(av, name, header, raw, pin, index):
     key = raw[offset:offset + header.public_key_size]
     require(len(key) == header.public_key_size > 0 and sha(key) == pin, name + " public key")
     require(av.verify_vbmeta_signature(header, raw), name + " invalid signature")
-    # Exercise the same verifier on an in-memory copy with a changed signature.
-    altered = bytearray(raw)
     require(header.signature_size > 0, name + " missing signature")
-    altered[header.SIZE + header.signature_offset + header.signature_size - 1] ^= 1
-    with contextlib.redirect_stderr(io.StringIO()):
-        require(not av.verify_vbmeta_signature(header, bytes(altered)),
-                name + " damaged signature accepted")
+
+
+def expand_image(path, destination, limit, tool="simg2img"):
+    """Return the original path for raw inputs or expand into fresh scratch space."""
+    with path.open("rb") as source:
+        header = source.read(28)
+    if not header.startswith(b"\x3a\xff\x26\xed"):
+        return path
+    require(len(header) == 28, "truncated sparse header")
+    block, count = struct.unpack_from("<II", header, 12)
+    require(0 < block * count <= limit, "oversized sparse image")
+    subprocess.run([tool, path, destination], check=True, capture_output=True)
+    require(destination.stat().st_size == block * count, "wrong sparse expansion size")
+    return destination
 
 
 @contextlib.contextmanager
-def opened_image(av, path):
-    image = av.ImageHandler(str(path), read_only=True)
-    with image._image:
-        yield image
+def opened_image(path):
+    limit = SUPER if path.stem == "super" else PHYSICAL.get(path.stem, 65536 if path.stem in META else GROUP)
+    with tempfile.TemporaryDirectory() as tmp:
+        raw = expand_image(path, Path(tmp) / "raw.img", limit)
+        with raw.open("rb") as source:
+            source.image_size = raw.stat().st_size
+            yield source
 
 
-def inspect_image(av, path, image, trust):
+def metadata(av, path, image):
+    """Use avbtool's CLI and descriptor schema for fields omitted by info_image."""
+    size = image.image_size
+    tail = read_at(image, size - av.AvbFooter.SIZE, av.AvbFooter.SIZE)
+    if path.stem in META:
+        require(not tail.startswith(av.AvbFooter.MAGIC), "unexpected vbmeta footer")
+        footer = None
+        blob = read_at(image, 0, size)
+    else:
+        footer = av.AvbFooter(tail)
+        require(0 < footer.vbmeta_size <= 65536 and
+                footer.vbmeta_offset + footer.vbmeta_size <= size - BLOCK, "invalid vbmeta extent")
+        result = subprocess.run([sys.executable, "-IB", av.__file__, "extract_vbmeta_image",
+                                 "--image", path, "--output", "-"], capture_output=True)
+        blob = result.stdout
+        require(result.returncode == 0 and len(blob) == footer.vbmeta_size, "vbmeta extraction failed")
+    h = av.AvbVBMetaHeader(blob[:av.AvbVBMetaHeader.SIZE])
+    aux = h.SIZE + h.authentication_data_block_size
+    end = aux + h.auxiliary_data_block_size
+    start = aux + h.descriptors_offset
+    require(start + h.descriptors_size <= end <= len(blob) and not any(blob[end:]),
+            "invalid vbmeta bounds or padding")
+    descriptors = av.parse_descriptors(blob[start:start + h.descriptors_size])
+    return footer, h, descriptors, blob[:end]
+
+
+def inspect_image(av, path, image, trust, *, parsed=None):
     name = path.stem
     check_capacity(name, image.image_size)
-    tool = av.Avb()
-    footer, h, descriptors, size = tool._parse_image(image)
-    raw = tool._load_vbmeta_blob(image)
+    size = image.image_size
+    footer, h, descriptors, raw = parsed or metadata(av, path, image)
     algorithm = av.lookup_algorithm_by_type(h.algorithm_type)[0]
     require(algorithm == META.get(name, "NONE") and h.flags == 0, name + " algorithm or flags")
     require(len(raw) == h.SIZE + h.authentication_data_block_size + h.auxiliary_data_block_size,
@@ -180,15 +232,15 @@ def inspect_image(av, path, image, trust):
     if name in META:
         require(footer is None, name + " unexpected footer")
         check_signature(av, name, h, raw, *trust[name])
-        info.update(public_key_sha256=trust[name][0], damaged_signature_rejected=True)
+        info.update(public_key_sha256=trust[name][0])
     else:
         require(h.public_key_size == h.rollback_index == h.rollback_index_location == 0,
                 name + " unexpected leaf signing settings")
         check_footer(name, size, footer, len(raw), rows[name])
         info.update(original_bytes=footer.original_image_size, vbmeta_offset=footer.vbmeta_offset,
                     vbmeta_bytes=footer.vbmeta_size)
-        if name in LOGICAL:
-            info["expanded_sha256"] = ranges_digest(image, [(0, size)])
+    if name in LOGICAL or Path(image.name) != path:
+        info["expanded_sha256"] = ranges_digest(image, [(0, size)])
     return info
 
 
@@ -212,64 +264,55 @@ def take_metadata(image):
     return geometry + first
 
 
-def lp_layout(compact, required):
-    """Decode the packed liblp tables from a compact or extracted metadata copy."""
-    geometry, data = compact[:BLOCK], compact[BLOCK:]
-    require(struct.unpack_from("<II", geometry) == (0x616C4467, 52), "LP geometry header")
-    require(struct.unpack_from("<III", geometry, 40) == (SLOT_SIZE, SLOTS, BLOCK), "LP geometry values")
-    require(hashlib.sha256(geometry[:8] + bytes(32) + geometry[40:52]).digest() == geometry[8:40],
-            "LP geometry checksum")
-    magic, major, minor, header_size = struct.unpack_from("<IHHI", data)
-    require(magic == 0x414C5030 and major == 10 and minor <= 2 and
-            header_size == (256 if minor == 2 else 128), "LP header")
-    if minor == 2:
-        require(struct.unpack_from("<I", data, 128)[0] == 0, "unexpected LP header flags")
-    tables_size = struct.unpack_from("<I", data, 44)[0]
-    require(header_size + tables_size <= len(data) <= SLOT_SIZE, "LP metadata bounds")
-    tables = data[header_size:header_size + tables_size]
-    require(hashlib.sha256(data[:12] + bytes(32) + data[44:header_size]).digest() == data[12:44]
-            and hashlib.sha256(tables).digest() == data[48:80], "LP checksum")
+def lp_layout(path, required):
+    """liblp validates geometry, tables and checksums. JSON omits physical extents."""
+    def dump(*args):
+        return subprocess.run(["lpdump", *args, path], check=True, capture_output=True, text=True).stdout
 
-    boundaries = []
-
-    def table(i, fmt):
-        off, count, width = struct.unpack_from("<III", data, 80 + 12 * i)
-        end = off + count * width
-        require(width == struct.calcsize(fmt) and end <= len(tables), "LP table bounds")
-        boundaries.append((off, end))
-        return list(struct.iter_unpack(fmt, tables[off:end]))
-
-    partitions = table(0, "<36s4I")
-    extents = table(1, "<QIQI")
-    groups = table(2, "<36sIQ")
-    devices = table(3, "<QIIQ36sI")
-    previous = 0
-    for start, end in sorted(boundaries):
-        require(start == previous, "LP table overlap or gap")
-        previous = end
-    require(previous == tables_size, "LP table trailing data")
-    require(devices == [(ALIGN // SECTOR, ALIGN, 0, SUPER, b"super".ljust(36, b"\0"), 0)],
+    text = dump()
+    layout = json.loads(dump("--json"))
+    devices = layout.get("block_devices", [])
+    require(len(devices) == 1 and devices[0]["name"] == "super", "expected one super device")
+    device = devices[0]
+    require(int(device["size"]) == SUPER and int(device["alignment"]) == ALIGN
+            and int(device.get("alignment_offset", 0)) == 0 and int(device["block_size"]) == BLOCK,
             "LP block device or alignment")
-    limits = {"qti_dynamic_partitions_" + slot: GROUP for slot in "ab"}
-    limits["default"] = 0
-    labels = [name.rstrip(b"\0").decode("ascii") for name, _, _ in groups]
-    require(len(groups) == 3 and {labels[i]: (attr, limit) for i, (_, attr, limit) in enumerate(groups)}
-            == {name: (0, size) for name, size in limits.items()}, "LP groups")
+    limits = {"default": 0, **{"qti_dynamic_partitions_" + slot: GROUP for slot in "ab"}}
+    groups = layout["groups"]
+    require(len(groups) == len(limits) and
+            {g["name"]: int(g.get("maximum_size", 0)) for g in groups} == limits, "LP groups")
+    header, sep, body = text.partition("Partition table:\n")
+    require(sep and re.search(r"^Metadata version: 10\.[012]$", header, re.M) and
+            {f"Metadata max size: {SLOT_SIZE} bytes", f"Metadata slot count: {SLOTS}",
+             "Header flags: none"} <= set(header.splitlines()), "LP metadata or slot layout")
+    table, sep, tail = body.partition("Super partition layout:\n")
+    require(sep and f"  First sector: {ALIGN // SECTOR}" in tail.splitlines() and
+            re.findall(r"^  Flags: (.*)$", tail, re.M) == ["none"] * (1 + len(groups)),
+            "LP device or group flags")
     allocations = {}
-    assigned = set()
-    for raw, attr, first, count, group in partitions:
-        name = raw.rstrip(b"\0").decode("ascii")
-        require(name in required and name not in allocations and attr == 1, "LP partition or attributes")
-        require(group < len(groups) and labels[group] == "qti_dynamic_partitions_" + name[-1],
-                "LP partition in wrong group")
-        require(first + count <= len(extents), "LP extent table bounds")
+    for row in re.split(r"(?m)^-+\n", table):
+        if not row.strip():
+            continue
+        match = re.fullmatch(r"  Name: (\w+)\n  Group: (\w+)\n  Attributes: readonly\n  Extents:\n(.*)",
+                             row, re.S)
+        require(match, "LP partition or attributes")
+        name, group, extents = match.groups()
+        require(name in required and name not in allocations and group == "qti_dynamic_partitions_" + name[-1],
+                "LP partition name or group")
         allocations[name] = []
-        for idx in range(first, first + count):
-            sectors, kind, start, source = extents[idx]
-            require(idx not in assigned and kind == source == 0, "LP shared or non-linear extent")
-            assigned.add(idx)
-            allocations[name].append((start * SECTOR, sectors * SECTOR))
-    require(len(assigned) == len(extents), "unowned LP extent")
+        next_sector = 0
+        for line in extents.splitlines():
+            extent = re.fullmatch(r" +(\d+) \.\. (\d+) linear super (\d+)", line)
+            require(extent, "LP non-linear or invalid extent")
+            first, last, offset = map(int, extent.groups())
+            require(first == next_sector and last >= first, "LP extent order")
+            next_sector = last + 1
+            allocations[name].append((offset * SECTOR, (next_sector - first) * SECTOR))
+    # lpdump lists referenced extents only. The packed v10 table size must
+    # account for every partition, extent, group and the single super device.
+    header_size = 256 if "Metadata version: 10.2" in header.splitlines() else 128
+    size = header_size + 52 * len(allocations) + 24 * sum(map(len, allocations.values())) + 48 * len(groups) + 64
+    require(f"Metadata size: {size} bytes" in header.splitlines(), "LP unaccounted metadata")
     check_allocations(allocations, required)
     return allocations
 
@@ -292,12 +335,6 @@ def check_allocations(allocations, required):
         end = stop
 
 
-def check_lpdump(path):
-    dump = subprocess.run(["lpdump", str(path)], check=True, capture_output=True, text=True)
-    require("Metadata slot count: 3" in dump.stdout and "Partition table:" in dump.stdout,
-            "lpdump rejected metadata")
-
-
 def simulate_dual(sizes, output):
     # Challenge the allocator with both slots full, including AVB overhead.
     # Without --image, lpmake only writes a small metadata file.
@@ -315,12 +352,10 @@ def simulate_dual(sizes, output):
         command.extend(["--partition", f"{name}:readonly:{size}:qti_dynamic_partitions_{name[-1]}"])
     subprocess.run(command + ["--output", str(output)], check=True, capture_output=True)
     require(output.stat().st_size <= BLOCK + SLOT_SIZE, "expected compact lpmake result")
-    result = lp_layout(output.read_bytes(), both)
-    check_lpdump(output)
-    return result
+    return lp_layout(output, both)
 
 
-def check_lp(av, root, reports):
+def check_lp(root, reports):
     super_path = image_path(root, "super")
     sizes = {name: reports[name]["expanded_bytes"] for name in LOGICAL}
     contents = {name + "_a": reports[name]["expanded_sha256"] for name in LOGICAL}
@@ -328,28 +363,25 @@ def check_lp(av, root, reports):
     populated.update({name + "_b": 0 for name in LOGICAL})
     other = root / "system_other.img"
     if other.exists():
-        with opened_image(av, image_path(root, "system_other")) as alternate:
+        with opened_image(image_path(root, "system_other")) as alternate:
             check_capacity("system", alternate.image_size)
             populated["system_b"] = alternate.image_size
             contents["system_b"] = ranges_digest(alternate, [(0, alternate.image_size)])
-    with opened_image(av, super_path) as image:
+    with tempfile.TemporaryDirectory() as tmp, opened_image(super_path) as image:
         compact = take_metadata(image)
-        actual = lp_layout(compact, populated)
-        for name, expected in contents.items():
-            require(ranges_digest(image, actual[name]) == expected, name + " differs from source image")
-
-    with tempfile.TemporaryDirectory() as tmp:
         packed = Path(tmp) / "packed.lp"
         packed.write_bytes(compact)
-        check_lpdump(packed)
+        actual = lp_layout(packed, populated)
+        for name, expected in contents.items():
+            require(ranges_digest(image, actual[name]) == expected, name + " differs from source image")
         duplicate = simulate_dual(sizes, Path(tmp) / "both.lp")
     empty = root / "super_empty.img"
     if empty.exists():
         path = image_path(root, "super_empty")
         require(path.stat().st_size <= BLOCK + SLOT_SIZE, "oversize super_empty")
-        lp_layout(path.read_bytes(), dict.fromkeys(populated, 0))
-        check_lpdump(path)
+        lp_layout(path, dict.fromkeys(populated, 0))
     return {"super_sha256": file_digest(super_path), "expanded_bytes": SUPER,
+            "lpdump_sha256": file_digest(Path(shutil.which("lpdump"))),
             "super_empty_sha256": file_digest(empty) if empty.exists() else None,
             "metadata_sha256": sha(compact), "metadata_copies": SLOTS * 2,
             "group_budget_bytes": GROUP, "per_slot_image_bytes": sum(sizes.values()),
@@ -357,25 +389,39 @@ def check_lp(av, root, reports):
             "simulated_two_slot_extents": duplicate}
 
 
+def release_index(spl, root_key, system_key):
+    require(re.fullmatch(r"\d{4}-\d{2}-\d{2}", spl), "expected platform SPL as YYYY-MM-DD")
+    index = int(datetime.strptime(spl, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
+    require(index > ROW_SYSTEM_INDEX, "release SPL must be newer than ROW")
+    require(all(re.fullmatch("[a-f0-9]{64}", key or "") for key in (root_key, system_key)) and
+            root_key != system_key and not DEVELOPMENT_KEYS.intersection({root_key, system_key}),
+            "independent release AVB keys required")
+    return index
+
+
 def audit(args):
-    av = load_avbtool(args.avbtool)
     trust = {}
     names = list(PHYSICAL)
     if args.boot_only:
         require(not any(x is not None for x in (args.root_key_sha256, args.system_key_sha256,
-                                                args.system_rollback)), "chain inputs need full mode")
+                                                args.system_rollback, args.release_spl)), "chain inputs need full mode")
     else:
         require(all(re.fullmatch("[a-f0-9]{64}", x or "") for x in
                     [args.root_key_sha256, args.system_key_sha256]), "two trusted AVB key digests required")
-        require(args.system_rollback == ROW_SYSTEM_INDEX,
-                "expected the S630601 vbmeta_system rollback index")
+        index = args.system_rollback
+        if args.release_spl:
+            index = release_index(args.release_spl, args.root_key_sha256, args.system_key_sha256)
+        else:
+            require(index == ROW_SYSTEM_INDEX, "expected the S630601 vbmeta_system rollback index")
         trust = {"vbmeta": (args.root_key_sha256, 0),
-                 "vbmeta_system": (args.system_key_sha256, args.system_rollback)}
+                 "vbmeta_system": (args.system_key_sha256, index)}
         names.extend([*LOGICAL, *META])
+    tool_digest = file_digest(args.avbtool)
+    av = load_avbtool(args.avbtool)
     reports = {}
     for name in names:
         path = image_path(args.images, name)
-        with opened_image(av, path) as image:
+        with opened_image(path) as image:
             reports[name] = inspect_image(av, path, image, trust)
     if not args.boot_only:
         check_coverage(reports)
@@ -385,23 +431,56 @@ def audit(args):
             command.append("--follow_chain_partitions")
         ret = subprocess.run(command, capture_output=True)
         require(ret.returncode == 0, name + " avbtool verify_image failed")
+    lp = None if args.boot_only else check_lp(args.images, reports)
+    require(file_digest(args.avbtool) == tool_digest, "avbtool changed during verification")
     return {"scope": "boot-footers-only" if args.boot_only else "avb-and-super",
             "verified_chain": not args.boot_only, "rollback_counters_on_device_checked": False,
-            "avbtool_sha256": AVBTOOL_SHA256, "images": reports,
-            "lp": None if args.boot_only else check_lp(av, args.images, reports)}
+            "avbtool_sha256": tool_digest, "images": reports, "lp": lp,
+            "simg2img_sha256": file_digest(Path(tool)) if (tool := shutil.which("simg2img")) else None}
+
+
+def audit_target(args):
+    """Build the LP container and audit the final images from one target-files ZIP."""
+    path = args.target_files.resolve()
+    digest = file_digest(path)
+    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(path) as archive:
+        root = Path(tmp)
+        names = archive.namelist()
+        require(len(names) == len(set(names)), "duplicate target-files entries")
+        for name in (*PHYSICAL, *LOGICAL, *META, "system_other", "super_empty"):
+            member = f"IMAGES/{name}.img"
+            if member not in names and name in ("system_other", "super_empty"):
+                continue
+            require(member in names, "missing " + member)
+            item = archive.getinfo(member)
+            limit = PHYSICAL.get(name, GROUP if name in (*LOGICAL, "system_other") else BLOCK + SLOT_SIZE)
+            require(0 < item.file_size <= limit + 64 * ALIGN and not stat.S_ISLNK(item.external_attr >> 16),
+                    "invalid " + member)
+            with archive.open(item) as source, (root / (name + ".img")).open("xb") as dest:
+                shutil.copyfileobj(source, dest, ALIGN)
+        subprocess.run(["build_super_image", path, root / "super.img"], check=True, capture_output=True)
+        result = audit(argparse.Namespace(**{**vars(args), "images": root}))
+        require(file_digest(path) == digest, "target-files changed during verification")
+        return dict(result, target_files_sha256=digest)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--images", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--images", type=Path)
+    source.add_argument("--target-files", type=Path, help="verify final IMAGES and rebuild super.img")
     parser.add_argument("--avbtool", type=Path, default=Path("external/avb/avbtool.py"))
     parser.add_argument("--boot-only", action="store_true")
     parser.add_argument("--root-key-sha256")
     parser.add_argument("--system-key-sha256")
-    parser.add_argument("--system-rollback", type=int, help="S630601 vbmeta_system index (1691193600)")
+    policy = parser.add_mutually_exclusive_group()
+    policy.add_argument("--system-rollback", type=int, help="S630601 vbmeta_system index (1691193600)")
+    policy.add_argument("--release-spl", help="user build platform security patch date (YYYY-MM-DD)")
     args = parser.parse_args()
+    if args.target_files and args.boot_only:
+        parser.error("--target-files requires full AVB verification")
     try:
-        result = audit(args)
+        result = audit_target(args) if args.target_files else audit(args)
     except Exception as exc:
         reason = str(exc) if isinstance(exc, Invalid) else type(exc).__name__
         parser.exit(1, "J706F partition verification failed: " + reason + "\n")

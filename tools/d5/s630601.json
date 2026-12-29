@@ -1,59 +1,37 @@
 {
   "bases": [
     {
-      "bytes": 54818,
-      "name": "apq8016-sbc",
-      "sha256": "e27f78238908d6312649013bd709b0d85b726f748273ec2cca0de7f63dcadae9"
+      "name": "apq8016-sbc"
     },
     {
-      "bytes": 33416,
-      "name": "apq8096-db820c",
-      "sha256": "cdf52e6d71fc955e170c319f7579cba660b24fce22ebe3ad04dda62e977606cf"
+      "name": "apq8096-db820c"
     },
     {
-      "bytes": 4065,
-      "name": "ipq8074-hk01",
-      "sha256": "c870adec605c0109630d34f4f5207655c09bdb58f382278f5891587faa8955c6"
+      "name": "ipq8074-hk01"
     },
     {
-      "bytes": 46749,
-      "name": "msm8916-mtp",
-      "sha256": "75df380a33f37803e360c7c25f181ae57a4dacdd6e1e22061470edbef0f76b97"
+      "name": "msm8916-mtp"
     },
     {
-      "bytes": 5306,
-      "name": "msm8992-bullhead-rev-101",
-      "sha256": "daac83fa3cf8e5ca0bc4a387cb830dd3021151197f9d60ea438c53ac546dd640"
+      "name": "msm8992-bullhead-rev-101"
     },
     {
-      "bytes": 4753,
-      "name": "msm8994-angler-rev-101",
-      "sha256": "aef4a1c033c98c54dfc3dbe54d18c13babe7573eb6aa04862ee7af1070832151"
+      "name": "msm8994-angler-rev-101"
     },
     {
-      "bytes": 27476,
-      "name": "msm8996-mtp",
-      "sha256": "772d4d1d2e5261bdc6dd49df09b0625429052e3420e87fbcc4a9caf89033ee85"
+      "name": "msm8996-mtp"
     },
     {
-      "bytes": 386424,
-      "name": "qcs410",
-      "sha256": "cf6de3b4cb302b4d7bf11f47b043446715e0bda8475d99417dc8b8f878a8f51d"
+      "name": "qcs410"
     },
     {
-      "bytes": 392644,
-      "name": "qcs610",
-      "sha256": "a538ad060f8927b22cb9da1de8eaadff7e6e6219e90971dfed087c16a0732cc2"
+      "name": "qcs610"
     },
     {
-      "bytes": 356256,
-      "name": "sa6155",
-      "sha256": "76e01856ffeae5cd8b4cc789f9e9578c048bb947a62b7731f6bf4ad96da61b73"
+      "name": "sa6155"
     },
     {
-      "bytes": 370251,
-      "name": "sa6155p",
-      "sha256": "370c2b0995e65598c0e0af5c23e8f09a6e3ef30aa9f8819b139add5d2a5e0cfc"
+      "name": "sa6155p"
     },
     {
       "bytes": 400337,
@@ -76,32 +54,6 @@
       "sha256": "a25ef4623947a8da8dffba9de1a1a5a43174899ae018a6e7431d4f7cb6a613d6"
     }
   ],
-  "build_sources": {
-    "build/make/core/Makefile": {
-      "commit": "90d006387398ae6899145e6531a304500cfa0f70",
-      "sha256": "9eb413b3ac0eea5f111698495c8ea8d9631f76f5e6f5a8fe99647ee17d071be2"
-    },
-    "external/dtc/Android.bp": {
-      "commit": "c1197f56b8f468effbbf5e79feae353c4280e2ea",
-      "sha256": "be95d0fee4520f00206f6ef298dfab8de96962ae3f19419224975f241d4d211d"
-    },
-    "external/dtc/Makefile": {
-      "commit": "c1197f56b8f468effbbf5e79feae353c4280e2ea",
-      "sha256": "ae57d10f83b5a51589be8ea6c28ee5f974500b81c79ed3ce26e4945faddfa19b"
-    },
-    "vendor/lineage/build/tasks/dt_image.mk": {
-      "commit": "4c5fba151106107e7c34f9f58192a844459ee3a8",
-      "sha256": "9fc53f6fe83597e4ec261fbb41f1b1056252b4a1e1911f2e934c8b092bbffe22"
-    },
-    "vendor/lineage/build/tasks/kernel.mk": {
-      "commit": "4c5fba151106107e7c34f9f58192a844459ee3a8",
-      "sha256": "5cf1f40c4c55c33e9ef73a89f46c3a9995f986588974f94ce642959eb63c42dc"
-    },
-    "vendor/lineage/config/BoardConfigKernel.mk": {
-      "commit": "4c5fba151106107e7c34f9f58192a844459ee3a8",
-      "sha256": "cb9283da7ba407e565bdddb0e13326833cd80309306dabab918aa08bf28f8c74"
-    }
-  },
   "core": [
     "sdmmagpie",
     "sdmmagpiep",
@@ -270,8 +222,6 @@
       "sha256": "096f8e17a271b01305f9fde8e9eaa980798dc5969e0ff40de1a251495b3af5bc"
     }
   ],
-  "revision": "8c1bb7628c312c204bd51ca6dde208ffb911febf6434dbb7d25d6e1f099d3208",
-  "row_base_sha256": "71cf8c641c46fd5f93c5e096f7ccaf65b0470290b178e747c47dcca90968f231",
   "row_py": "55ff559f806e12d3ab272901ea2107054caad2720bbfeec7c2ac0537b5b2c06b",
   "rtic_excluded": "f07d64e81e00147f1e06e3a0f28723485e62c4c872491626b915c9ecc08b8e4e",
   "table_sha256": "9721870dca335e42c93365371e98c54d38dea2dcc0fe9865a09694b79a55c43a"

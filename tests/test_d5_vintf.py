@@ -170,6 +170,16 @@ class VintfTest(unittest.TestCase):
         self.fixture()
         self.assertTrue(meta.is_dir())
 
+    def test_framework_matrix_tracks_supported_lts_range(self):
+        for version in ("4.14.336", "4.14.350", "4.14.357", "4.14.335", "4.14.358", "5.4.336"):
+            matrix = ET.fromstring(f'<compatibility-matrix level="7"><kernel version="{version}"/></compatibility-matrix>')
+            with self.subTest(version=version):
+                if version in ("4.14.336", "4.14.350", "4.14.357"):
+                    v.validate_framework_matrix(matrix)
+                else:
+                    with self.assertRaises(v.InputError):
+                        v.validate_framework_matrix(matrix)
+
     def test_incomplete_inputs_are_not_compatible(self):
         meta = self.fixture()
         for item in (meta / "kernel_version.txt", meta / "kernel_configs.txt",
@@ -184,6 +194,11 @@ class VintfTest(unittest.TestCase):
         (self.root / "vendor/etc/build.prop").write_bytes(PROPS.replace(b"29", b"30"))
         with self.assertRaises(v.InputError):
             v.product_inputs(self.root, RELEASE, CONFIG)
+        (self.root / "vendor/etc/build.prop").write_bytes(PROPS)
+        (meta / "apex/apex-info-list.xml").write_bytes(
+            b'<!DOCTYPE x><apex-info-list><apex-info isActive="true"/></apex-info-list>')
+        with self.assertRaises(v.InputError):
+            v.product_inputs(self.root, RELEASE, CONFIG)
 
     def test_target_files_require_enforcement_kernel_and_real_check(self):
         path = self.root / "target-files.zip"
@@ -196,6 +211,7 @@ class VintfTest(unittest.TestCase):
                     output.writestr(name, data)
 
         for bad in ({"META/misc_info.txt": b"vintf_enforce=false\n"},
+                    {"META/misc_info.txt": b"vintf_enforce=true\n\x00"},
                     {"META/kernel_version.txt": v.BASE_VERSION.encode()},
                     {"META/kernel_configs.txt": None}, {"VENDOR/build.prop": b""}):
             archive({k: x for k, x in {**inputs, **bad}.items() if x is not None})
@@ -211,6 +227,11 @@ class VintfTest(unittest.TestCase):
                 " --property ro.product.first_api_level=29` returns 'compatible'")
         with patch.object(v, "run", return_value=(0, "", log)):
             self.assertTrue(v.check_target(self.root, path, RELEASE, CONFIG)["compatible"])
+
+        for bad in (log + "\n" + log.replace("'compatible'", "'incompatible'"),
+                    log.replace("level=29", "level=290"), log.replace("Command `", "skipped ")):
+            with self.subTest(log=bad), patch.object(v, "run", return_value=(0, "", bad)):
+                self.assertFalse(v.check_target(self.root, path, RELEASE, CONFIG)["compatible"])
 
     def test_target_files_reject_skus_and_bad_vendor_manifest(self):
         path = self.root / "target-files.zip"
@@ -244,6 +265,120 @@ class VintfTest(unittest.TestCase):
                 " --property ro.product.first_api_level=29` returns 'compatible'")
         with patch.object(v, "run", return_value=(0, "", log)):
             self.assertTrue(v.check_target(self.root, path, RELEASE, CONFIG)["compatible"])
+
+    def valid_fcm(self):
+        fcm = self.root / "fcm"
+        fcm.mkdir(exist_ok=True)
+        (fcm / "android-base.config").write_bytes(
+            b"# CONFIG_OTHER is not set\nCONFIG_TEST=y\n")
+        (fcm / "android-base-conditional.xml").write_bytes(b"""<kernel minlts="4.14.336" />
+        <group><conditions><config><key>CONFIG_ARM64</key><value type="bool">y</value>
+        </config></conditions><config><key>CONFIG_CFI_CLANG</key>
+        <value type="bool">y</value></config></group>""")
+        return fcm
+
+    def full_config(self):
+        return (b"# Linux/arm64 4.14.357 Kernel Configuration\n"
+                b"CONFIG_ARM64=y\nCONFIG_TEST=y\nCONFIG_CFI_CLANG=y\n")
+
+    def test_fcm_schema_validation_replaces_hash_pins(self):
+        self.assertFalse(hasattr(v, "FCM_HASHES"))
+        fcm = self.valid_fcm()
+        result = v.compare_config(self.full_config(), fcm)
+        self.assertEqual((result["minimum"], result["common"], result["conditional"],
+                          result["mismatches"], result["minimum_satisfied"]),
+                         ("4.14.336", 2, 1, {}, True))
+        # A reviewed FCM update no longer fails just because its digest changed.
+        (fcm / "android-base.config").write_bytes(
+            b"# CONFIG_OTHER is not set\nCONFIG_TEST=m\n")
+        (fcm / "android-base-conditional.xml").write_bytes(b"""<?xml version="1.0"?>
+        <conditional><kernel minlts="4.14.400" /><group><conditions>
+        <config><key>CONFIG_ARM64</key><value type="tristate">y</value></config>
+        </conditions><config><key>CONFIG_CFI_CLANG</key>
+        <value type="bool">n</value></config></group></conditional>""")
+        result = v.compare_config(self.full_config(), fcm)
+        self.assertEqual(result["mismatches"], {
+            "CONFIG_TEST": {"expected": "m", "actual": "y"},
+            "CONFIG_CFI_CLANG": {"expected": "n", "actual": "y"}})
+        self.assertFalse(result["minimum_satisfied"])
+
+    def test_malformed_empty_and_drifted_fcm_rejected(self):
+        bad_common = [
+            b"", b"# only a comment\n", b"CONFIG_TEST\n", b"CONFIG_TEST=\n",
+            b"CONFIG_TEST=y\nCONFIG_TEST=n\n", b"CONFIG_TEST=y\x00\n",
+            b"\xff\n", b"# CONFIG_TEST is not set extra\n",
+            b"CONFIG_TEST=bad value\n",
+            b"#CONFIG_TEST is not set\n",
+        ]
+        fcm = self.valid_fcm()
+        for data in bad_common:
+            with self.subTest(common=data):
+                (fcm / "android-base.config").write_bytes(data)
+                with self.assertRaises(v.InputError):
+                    v.compare_config(self.full_config(), fcm)
+        self.valid_fcm()
+        fragment = (fcm / "android-base-conditional.xml").read_bytes()
+        kernel, groups = fragment.split(b"<group>", 1)
+        condition, item = groups.split(b"</conditions>", 1)
+        item = item.split(b"</group>")[0]
+        bad_conditional = [
+            b"", b"   ", kernel, b"<group>" + groups, kernel + b"<group/>",
+            kernel + b"<group>" + item + b"</group>",
+            kernel + b"<group><conditions/>" + item + b"</group>",
+            kernel + b"<group>" + condition + b"</conditions></group>",
+            fragment + b"<extra/>", fragment.replace(b"<kernel", b'<kernel level="7"'),
+            kernel + fragment, fragment.replace(b"4.14.336", b"4.15.0"),
+            fragment.replace(b"4.14.336", b"4.14.335"), fragment.replace(b"4.14.336", b"4.14"),
+            fragment.replace(b">y<", b">m<"), fragment.replace(b'"bool"', b'"int"'),
+            fragment.replace(item, item * 2), fragment.replace(item, item.replace(b"config", b"other")),
+            b'<!DOCTYPE x [<!ENTITY e "y">]>' + fragment,
+            fragment.replace(b"CONFIG_ARM64", b"CONFIG_MISSING"),
+        ]
+        for data in bad_conditional:
+            with self.subTest(conditional=data[:60]):
+                (fcm / "android-base-conditional.xml").write_bytes(data)
+                with self.assertRaises(v.InputError):
+                    v.compare_config(self.full_config(), fcm)
+
+    def test_target_files_callable_can_derive_kernel_inputs(self):
+        path = self.root / "target-files.zip"
+        inputs = {"META/misc_info.txt": b"vintf_enforce=true\n", "VENDOR/build.prop": PROPS,
+                  "META/kernel_configs.txt": CONFIG, "META/kernel_version.txt": RELEASE.encode()}
+        with zipfile.ZipFile(path, "w") as output:
+            for name, data in inputs.items():
+                output.writestr(name, data)
+        log = "Command `checkvintf --check-compat " + " ".join(
+            f"--dirmap /{part}:data" for part in ("system", "system_ext", "vendor", "product", "apex", "odm"))
+        log += (" --kernel data/META/kernel_version.txt:data/META/kernel_configs.txt"
+                " --property ro.product.first_api_level=29` returns 'compatible'")
+        with patch.object(v, "run", return_value=(0, "", log)) as run:
+            result = v.check_target(self.root, path)
+        self.assertTrue(result["compatible"])
+        self.assertEqual(run.call_args.args[1], "check_target_files_vintf")
+        fcm = self.valid_fcm()
+        with zipfile.ZipFile(path, "w") as output:
+            for name, data in {**inputs, "META/kernel_configs.txt": self.full_config()}.items():
+                output.writestr(name, data)
+        with patch.object(v, "run", return_value=(0, "", log)):
+            self.assertTrue(v.check_target(self.root, path, fcm_root=fcm)["compatible"])
+        bad = self.full_config().replace(b"CONFIG_CFI_CLANG=y", b"CONFIG_CFI_CLANG=n")
+        with zipfile.ZipFile(path, "w") as output:
+            for name, data in {**inputs, "META/kernel_configs.txt": bad}.items():
+                output.writestr(name, data)
+        with patch.object(v, "run") as run, self.assertRaises(v.InputError):
+            v.check_target(self.root, path, fcm_root=fcm)
+        run.assert_not_called()
+        with patch.object(v, "run") as run, self.assertRaises(v.InputError):
+            v.check_target(self.root, path, RELEASE, bad, fcm_root=fcm)
+        run.assert_not_called()
+        for bad in ({"META/kernel_version.txt": v.BASE_VERSION.encode()},
+                    {"META/kernel_configs.txt": b"CONFIG_TEST=y\n"}):
+            with zipfile.ZipFile(path, "w") as output:
+                for name, data in {**inputs, **bad}.items():
+                    output.writestr(name, data)
+            with patch.object(v, "run") as run, self.assertRaises(v.InputError):
+                v.check_target(self.root, path)
+            run.assert_not_called()
 
 
 if __name__ == "__main__":

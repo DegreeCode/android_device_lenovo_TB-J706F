@@ -91,12 +91,30 @@ def check_policy(checker, policy):
 
 
 def check_label(contexts):
-    labels = []
+    expected = f"u:object_r:{MODULE_TYPE}:s0"
+    dedicated = False
+    labels = {DRIVER: None, "/system" + DRIVER: None}
     for line in contexts.splitlines():
         fields = line.partition("#")[0].split()
-        if len(fields) >= 2 and fields[-1] == f"u:object_r:{MODULE_TYPE}:s0":
-            labels.append(fields[0])
-    require(labels == [r"/(vendor|system/vendor)/lib/modules/wlan\.ko"],
+        if not fields:
+            continue
+        require(len(fields) in (2, 3), "Malformed file_contexts entry")
+        pattern, label = fields[0], fields[-1]
+        if label == expected:
+            require(not dedicated and pattern == r"/(vendor|system/vendor)/lib/modules/wlan\.ko",
+                    "Dedicated WLAN type must only label wlan.ko")
+            dedicated = True
+        if len(fields) == 3 and fields[1] != "--":
+            require(fields[1] in {"-b", "-c", "-d", "-l", "-p", "-s"}, "Unknown file type")
+            continue
+        try:
+            regex = re.compile(pattern)
+        except re.error as error:
+            raise ValueError("Invalid file_contexts pattern") from error
+        for path in labels:
+            if regex.fullmatch(path):
+                labels[path] = label
+    require(all(label == expected for label in labels.values()),
             "Unexpected or missing wlan.ko file context")
 
 

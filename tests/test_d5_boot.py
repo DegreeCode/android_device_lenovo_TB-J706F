@@ -3,14 +3,18 @@
 
 import gzip
 import importlib.util
+import io
+import json
 import lzma
 from pathlib import Path
 import stat
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import warnings
 import zipfile
 
 
@@ -34,6 +38,8 @@ PROPS = (b"ro.build.user=builder\nro.build.host=builder\nro.product.vendor.devic
          b"ro.build.type=userdebug\nro.build.ab_update=true\n")
 ELF = b"\x7fELF\x02\x01" + bytes(12) + b"\xb7\0"
 SG_HAL = ELF + b"UFS query ioctl failed"
+VENDOR_HAL = "VENDOR/bin/hw/android.hardware.boot-service.qti"
+INIT_QCOM = (ROOT / "rootdir/etc/init.qcom.rc").read_bytes()
 
 
 def pad(data, unit=4096):
@@ -105,19 +111,53 @@ def fixture(root):
         (root / name).write_bytes(data)
 
 
-class BootChecks(unittest.TestCase):
-    def inspect_product(self, root):
-        def unpack(command, **kwargs):
-            path = Path(command[command.index("--boot_img") + 1])
-            out = Path(command[command.index("--out") + 1])
-            raw, _ = boot.avb_payload(path.read_bytes(), path.stem)
-            _, parts = boot.header(raw, path.stem == "recovery")
-            for label, (_, blob) in parts.items():
-                (out / label).write_bytes(blob)
-            return subprocess.CompletedProcess(command, 0)
+def target_archive(path, hal=SG_HAL, rc=None, init_qcom=None, duplicate_hal=False):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with zipfile.ZipFile(path, "w") as z:
+            if hal is not None:
+                z.writestr(VENDOR_HAL, hal)
+                if duplicate_hal:
+                    z.writestr(VENDOR_HAL, hal)
+            z.writestr("VENDOR/etc/init/android.hardware.boot-service.qti.rc",
+                       BOOT_SERVICE + BOOT_AIDL if rc is None else rc)
+            z.writestr("VENDOR/etc/init/hw/init.qcom.rc",
+                       INIT_QCOM if init_qcom is None else init_qcom)
+            for part, data in (("boot", v2()), ("recovery", v2(True)), ("dtbo", TABLE)):
+                z.writestr("IMAGES/" + part + ".img", footer(data))
 
-        with patch.object(boot.subprocess, "run", side_effect=unpack):
+
+def product_vendor(root, hal=SG_HAL, rc=None, init_qcom=None):
+    files = {
+        "vendor/bin/hw/android.hardware.boot-service.qti": hal,
+        "vendor/etc/init/android.hardware.boot-service.qti.rc":
+            BOOT_SERVICE + BOOT_AIDL if rc is None else rc,
+        "vendor/etc/init/hw/init.qcom.rc": INIT_QCOM if init_qcom is None else init_qcom,
+    }
+    for name, data in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+
+class BootChecks(unittest.TestCase):
+    def unpack_side_effect(self, command, **kwargs):
+        path = Path(command[command.index("--boot_img") + 1])
+        out = Path(command[command.index("--out") + 1])
+        raw, _ = boot.avb_payload(path.read_bytes(), path.stem)
+        _, parts = boot.parse_header(raw, path.stem == "recovery")
+        for label, (offset, size) in parts.items():
+            (out / label).write_bytes(raw[offset:offset + size])
+        return subprocess.CompletedProcess(command, 0)
+
+    def inspect_product(self, root):
+        with patch.object(boot.subprocess, "run", side_effect=self.unpack_side_effect):
             return boot.inspect(root, root / "kernel", root / "dtb.img", "unpack", None)
+
+    def run_main(self, args):
+        with patch.object(sys, "argv", ["boot.py"] + args):
+            with patch("sys.stderr", io.StringIO()), patch("sys.stdout", io.StringIO()):
+                boot.main()
 
     def product_files(self, root, kernel, boot_kernel=None, recovery_kernel=None):
         files = {
@@ -138,13 +178,55 @@ class BootChecks(unittest.TestCase):
                     z.writestr("IMAGES/" + part + ".img", part.encode())
             out = folder / "images"
             out.mkdir()
-            boot.unpack_target(target, out)
+            with zipfile.ZipFile(target) as z:
+                boot.unpack_target(z, out)
             self.assertEqual({p.name for p in out.iterdir()}, {"boot.img", "recovery.img", "dtbo.img"})
             self.assertFalse((folder / "private").exists())
             with zipfile.ZipFile(target, "w") as z:
                 z.writestr("OTHER/boot.img", b"unrelated")
-            with self.assertRaises(boot.Invalid):
-                boot.unpack_target(target, out)
+            with zipfile.ZipFile(target) as z, self.assertRaises(boot.Invalid):
+                boot.unpack_target(z, out)
+
+    def test_target_files_vendor_and_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            archive = folder / "target.zip"
+            product = folder / "product"
+            # The ZIP must stand on its own even when staging is stale.
+            product_vendor(product, hal=ELF, rc=b"on init\n", init_qcom=b"wrong\n")
+            (product / "kernel").write_bytes(KERNEL)
+            (product / "dtb.img").write_bytes(BASE)
+            report = folder / "report.json"
+            args = ["--product", str(product), "--target-files", str(archive), "--json", str(report)]
+            target_archive(archive)
+            with patch.object(boot.subprocess, "run", side_effect=self.unpack_side_effect):
+                self.run_main(args)
+            data = json.loads(report.read_text())
+            self.assertEqual(data["scope"], "target-files")
+            self.assertEqual(data["target_files_sha256"], boot.digest(archive.read_bytes()))
+            self.assertTrue(data["boot_control"]["sg_markers_verified"])
+            self.assertTrue(data["boot_control"]["init_services_verified"])
+            self.assertEqual(data["recovery"]["ramdisk"]["compression"], "xz-crc32")
+            report.unlink()
+
+            product_vendor(product)
+            for bad in ({"hal": ELF}, {"hal": None}, {"duplicate_hal": True},
+                        {"rc": b"on init\n"}, {"init_qcom": b"wrong\n"}):
+                with self.subTest(vendor=bad):
+                    target_archive(archive, **bad)
+                    with patch.object(boot, "inspect") as inspect, self.assertRaises(SystemExit) as raised:
+                        self.run_main(args)
+                    self.assertEqual(raised.exception.code, 1)
+                    inspect.assert_not_called()
+                    self.assertFalse(report.exists())
+
+    def test_release_variant_must_match(self):
+        user = PROPS.replace(b"userdebug", b"user")
+        boot.check_props(user, True, "user")
+        with self.assertRaises(boot.Invalid):
+            boot.check_props(PROPS, True, "user")
+        with self.assertRaises(boot.Invalid):
+            boot.check_props(user, True)
 
     def test_layout_and_footer(self):
         boot.check_dt(BASE, TABLE)
@@ -152,11 +234,11 @@ class BootChecks(unittest.TestCase):
             part = "recovery" if recovery else "boot"
             raw, meta = boot.avb_payload(footer(v2(recovery)), part)
             self.assertEqual(meta["payload_bytes"], len(raw))
-            info, sections = boot.header(raw, recovery)
+            info, sections = boot.parse_header(raw, recovery)
             self.assertEqual(info["os_version"], [17, 0, 0])
-            self.assertEqual(sections["dtb"][1], BASE)
+            self.assertEqual(sections["dtb"][1], len(BASE))
             self.assertEqual("recovery_dtbo" in sections, recovery)
-            self.assertEqual(sections["kernel"][1], KERNEL)
+            self.assertEqual(sections["kernel"], (boot.PAGE, len(KERNEL)))
             self.assertEqual(info["compressed_load_gaps"]["kernel_to_ramdisk"], 0x1000000 - 0x8000 - len(KERNEL))
             self.assertGreater(info["compressed_load_gaps"]["ramdisk_to_dtb"], 0)
 
@@ -168,7 +250,24 @@ class BootChecks(unittest.TestCase):
         struct.pack_into("<Q", header, 1636, 8192 + boot.align(oversized))
         payload = header + pad(KERNEL) + bytes(boot.align(oversized)) + pad(TABLE) + pad(BASE)
         with self.assertRaisesRegex(boot.Invalid, "load address overlap"):
-            boot.header(payload, True)
+            boot.parse_header(payload, True)
+
+    def test_kernel_load_boundary(self):
+        raw = v2(False)
+        _, ka, rs, ra, _, _, _, _, _, _ = struct.unpack_from("<10I", raw, 8)
+        _, _, _, ds, _ = struct.unpack_from("<IQIIQ", raw, 1632)
+        limit = ra - ka
+        for kernel_size, valid in ((limit, True), (limit + 1, False)):
+            header = bytearray(raw[:4096])
+            struct.pack_into("<I", header, 8, kernel_size)
+            payload = (bytes(header) + bytes(boot.align(kernel_size)) + bytes(boot.align(rs))
+                       + bytes(boot.align(ds)))
+            if valid:
+                info, _ = boot.parse_header(payload, False)
+                self.assertEqual(info["compressed_load_gaps"]["kernel_to_ramdisk"], 0)
+            else:
+                with self.assertRaisesRegex(boot.Invalid, "load address overlap"):
+                    boot.parse_header(payload, False)
 
     def test_reject_unsupported_xz_check_or_extra_stream(self):
         for malformed in (lzma.compress(b"cpio", check=lzma.CHECK_CRC64, preset=0),
@@ -181,17 +280,17 @@ class BootChecks(unittest.TestCase):
             with self.subTest(offset=offset), self.assertRaises(boot.Invalid):
                 raw = bytearray(v2())
                 raw[offset] ^= 1
-                boot.header(raw, False)
+                boot.parse_header(raw, False)
 
     def test_recovery_only_dtbo(self):
         with self.assertRaises(boot.Invalid):
-            boot.header(v2(True), False)
+            boot.parse_header(v2(True), False)
         with self.assertRaises(boot.Invalid):
-            boot.header(v2(False), True)
+            boot.parse_header(v2(False), True)
         raw = bytearray(v2(True))
         raw[1636] ^= 1
         with self.assertRaises(boot.Invalid):
-            boot.header(raw, True)
+            boot.parse_header(raw, True)
 
     def test_reject_dtbo_ranges_and_extra_fdt(self):
         with self.assertRaises(boot.Invalid):
@@ -218,7 +317,7 @@ class BootChecks(unittest.TestCase):
         for bad in (boot.ROW_ARGS, boot.UFS_ARG, boot.ROW_ARGS + " " + boot.UFS_ARG * 2,
                     boot.ROW_ARGS + " " + boot.UFS_ARG + " androidboot.hardware=foreign"):
             with self.assertRaises(boot.Invalid):
-                boot.header(v2(False, bad), False)
+                boot.parse_header(v2(False, bad), False)
 
     def test_ramdisk_layout_and_names(self):
         service = b"system/lib64/hw/example@2.0.so"
@@ -250,6 +349,13 @@ class BootChecks(unittest.TestCase):
             boot.check_ramdisk(ramdisk(True, rc=b"on init\n"), True, None)
 
     def test_reject_foreign_model_and_host(self):
+        host = b"ro.build.host=builder"
+        boot.check_props(PROPS.replace(host, b"ro.build.host=j706f.local"), True)
+        for bad in (PROPS.replace(host, b""), PROPS.replace(host, b"ro.build.host=foreign"),
+                    PROPS + b"\nro.build.host=j706f.local\n",
+                    PROPS.replace(b"user=builder", b"user=j706f.local")):
+            with self.assertRaises(boot.Invalid):
+                boot.check_props(bad, True)
         for old in (b"J706F", b"TB-J706F", b"userdebug", b"builder"):
             with self.subTest(old=old), self.assertRaises(boot.Invalid):
                 boot.check_ramdisk(ramdisk(True, props=PROPS.replace(old, b"foreign")), True, None)
@@ -261,6 +367,18 @@ class BootChecks(unittest.TestCase):
         for text in (b"ro.boot.serialno=placeholder", b"ro.extra=" + b"/" + b"home" + b"/x"):
             with self.assertRaises(boot.Invalid):
                 boot.check_ramdisk(ramdisk(True, props=PROPS + text), True, None)
+
+    def test_reject_private_contents_outside_properties(self):
+        markers = (b"/" + b"home/" + b"fixture/project", b"/" + b"Users/" + b"fixture",
+                   b"j706f-rtc", b"j706f_rtc", b"-----BEGIN " + b"OPENSSH PRIVATE KEY-----")
+        for marker in markers:
+            with self.subTest(marker=marker), self.assertRaisesRegex(boot.Invalid, "private data"):
+                boot.check_ramdisk(ramdisk(extra=entry(b"etc/fixture", b"data=" + marker)), False, None)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.product_files(root, gzip.compress(KERNEL_RAW + markers[0]))
+            with self.assertRaisesRegex(boot.Invalid, "private data"):
+                self.inspect_product(root)
 
     def test_reject_malformed_newc(self):
         for raw in (entry(b"a"), entry(b"a")[:-1], TRAILER + b"x", entry(b"dev") * 2 + TRAILER):
@@ -292,6 +410,24 @@ class BootChecks(unittest.TestCase):
             self.product_files(root, KERNEL, changed, changed)
             with self.assertRaisesRegex(boot.Invalid, "kernel or DTB mismatch"):
                 self.inspect_product(root)
+
+    def test_inspect_uses_unpack_output_and_checks_sizes(self):
+        cases = ((lambda out: (out / "dtb").write_bytes(BASE[:-1]), "unpack_bootimg output"),
+                 (lambda out: (out / "kernel").write_bytes(KERNEL[:-1] + bytes([KERNEL[-1] ^ 1])),
+                  "unpack_bootimg mismatch"))
+        for mutate, error in cases:
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self.product_files(root, KERNEL)
+
+                def unpack(command, **kwargs):
+                    result = self.unpack_side_effect(command, **kwargs)
+                    mutate(Path(command[command.index("--out") + 1]))
+                    return result
+
+                with patch.object(boot.subprocess, "run", side_effect=unpack):
+                    with self.assertRaisesRegex(boot.Invalid, error):
+                        boot.inspect(root, root / "kernel", root / "dtb.img", "unpack", None)
 
     def test_inspect_requires_hyphen_release_and_clang12(self):
         old = gzip.decompress(KERNEL).replace(b"-revanta.", b".revanta.")

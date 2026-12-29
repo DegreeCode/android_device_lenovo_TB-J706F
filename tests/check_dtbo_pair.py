@@ -18,13 +18,17 @@ SPEC.loader.exec_module(pkg)
 def check(archive, report, tool, directory):
     left = directory / "images/dtbo.img"
     right = directory / "prebuilt/dtbo.img"
+    partitions = pkg.sibling("partitions")
     with zipfile.ZipFile(archive) as z:
         pkg.unique_entries(z)
         for name, path in (("IMAGES", left), ("PREBUILT_IMAGES", right)):
             member = name + "/dtbo.img"
-            pkg.require(z.getinfo(member).file_size == pkg.CAPACITY["dtbo"], "Unexpected size")
+            pkg.require(0 < z.getinfo(member).file_size <= pkg.CAPACITY["dtbo"] + (1 << 20), "Unexpected size")
             path.parent.mkdir()
             path.write_bytes(z.read(member))
+            raw = partitions.expand_image(path, path.with_name("raw.img"), pkg.CAPACITY["dtbo"])
+            if raw != path:
+                raw.replace(path)
     pkg.require(pkg.sha256(left) != pkg.sha256(right), "Expected distinct AVB salts")
     result = pkg.check_dtbo_alias(left, right, tool, report)
     rejected = []

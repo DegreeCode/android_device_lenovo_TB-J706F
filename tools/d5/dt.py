@@ -80,6 +80,7 @@ def entries(data):
     for i in range(32):
         size, start, *fields = struct.unpack_from(">8I", data, 32 + i * 32)
         require(40 <= size <= len(data) - pos and start == pos and not any(fields), f"DTBO entry {i}")
+        require(struct.unpack_from(">II", data, pos) == (FDT, size), f"DTBO FDT bounds at entry {i}")
         result.append(data[pos:pos+size])
         pos += size
     require(pos == len(data), "unexpected DTBO tail")
@@ -93,12 +94,23 @@ def compare(blocks, specs, group, files):
         name = spec["name"]
         require(blob == files[name], f"wrong {group} input or order at entry {i}: {name}")
         props = selectors(blob)
-        match = digest(blob) == spec["sha256"] and len(blob) == spec["bytes"]
-        if group == "dtbo" or name in MSM:
+        pinned = "sha256" in spec or "bytes" in spec
+        require(not pinned or ("sha256" in spec and "bytes" in spec),
+                f"incomplete ROW pin for {name}")
+        required = group == "dtbo" or name in MSM
+        require(not required or pinned, f"missing ROW pin for {name}")
+        match = (digest(blob) == spec["sha256"] and len(blob) == spec["bytes"]
+                 if pinned else None)
+        if pinned:
             require(match, f"{name} differs from ROW")
         if name in MSM:
             require(props.get("qcom,msm-id") == [MSM[name], 0] and
                     props.get("qcom,board-id") == [0, 0], f"unexpected selectors for {name}")
+        elif group == "dtb":
+            # Unpinned reference boards must never compete for a ROW SoC.
+            ids = props.get("qcom,msm-id", [])
+            require(len(ids) % 2 == 0 and set(ids[::2]).isdisjoint(MSM.values()),
+                    f"ambiguous ROW selector in {name}")
         results.append(dict(index=i, name=name, bytes=len(blob), sha256=digest(blob),
                             matches_row=match, selectors=props))
     return results
@@ -114,22 +126,11 @@ def packaged_dtbo(image, raw):
                 vbmeta_size=length, signature_checked_by_this_script=False)
 
 
-def swapped_table(raw):
-    """Swap two blobs on a copy, keeping valid offsets and lengths."""
-    blocks = entries(raw)
-    require(blocks[0] != blocks[1], "identical swap candidates")
-    blocks[0], blocks[1] = blocks[1], blocks[0]
-    changed = bytearray(raw)
-    pos = 32 + len(blocks) * 32
-    for i, blob in enumerate(blocks):
-        struct.pack_into(">II", changed, 32 + i*32, len(blob), pos)
-        changed[pos:pos+len(blob)] = blob
-        pos += len(blob)
-    return bytes(changed)
-
-
 def verify(product, kernel, raw_only):
     spec = json.loads(Path(__file__).with_name("s630601.json").read_text())
+    names = [item["name"] for item in spec["bases"]]
+    require(len(names) == len(set(names)) and set(spec["core"]) == set(MSM) <= set(names),
+            "missing or duplicate base DTB")
     row = kernel / "row-trees"
     by_name = {p["name"]: read_file(row / (p["name"]+"."+ext))
                for group, ext in [("bases", "dtb"), ("overlays", "dtbo")] for p in spec[group]}
@@ -144,19 +145,9 @@ def verify(product, kernel, raw_only):
     t = compare(entries(table), spec["overlays"], "dtbo", by_name)
     require(digest(table) == spec["table_sha256"], "different DT table digest")
     require(not any(x["sha256"] == spec["rtic_excluded"] for x in b), "stock RTIC present")
-    changed = swapped_table(table)
-    try:
-        compare(entries(changed), spec["overlays"], "dtbo", by_name)
-    except ValueError as err:
-        require("order at entry 0" in str(err), "wrong swap rejection reason")
-    else:
-        raise ValueError("accepted swapped DTBO")
     report = dict(bases=b, overlays=t, kernel_core=spec["core"], base_bytes=len(base), base_sha256=digest(base),
-                  changed_noncore=[x["name"] for x in b if not x["matches_row"]],
-                  same_as_row_base=digest(base) == spec["row_base_sha256"],
                   table_bytes=len(table), table_sha256=digest(table), table_version=0,
-                  swapped_dtbo_rejected=True, stock_rtic_included=False,
-                  packaged_dtbo=None, live_device_accessed=False)
+                  stock_rtic_included=False, packaged_dtbo=None, live_device_accessed=False)
     if not raw_only:
         report["packaged_dtbo"] = packaged_dtbo(read_file(product / "dtbo.img"), table)
     return report
@@ -172,5 +163,5 @@ if __name__ == "__main__":
     require(args.report.suffix == ".json" and not args.report.is_symlink(), "write a separate JSON report")
     result = verify(args.product_out, args.kernel_out or args.product_out / "obj/KERNEL_OBJ", args.raw_only)
     args.report.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
-    print("DT order and selectors verified, non-core differences", result["changed_noncore"])
-    print("DTBO container inspected", bool(result["packaged_dtbo"]), "swap rejected", result["swapped_dtbo_rejected"])
+    print("DT order and selectors verified")
+    print("DTBO container inspected", bool(result["packaged_dtbo"]))

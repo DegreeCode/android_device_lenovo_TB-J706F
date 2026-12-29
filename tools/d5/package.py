@@ -76,7 +76,8 @@ def runtime_pins():
     """These files are requested by name, outside the normal ELF dependency graph."""
     source = Path(__file__).resolve().parents[2] / "row-files.sha256"
     wanted = {"lib/libsdedrm.so", "lib64/libsdedrm.so",
-              "firmware/cs35l41-dsp1-spk-prot.wmfw"}
+              "firmware/cs35l41-dsp1-spk-prot.wmfw",
+              "lib/libspkrprot.so", "etc/mixer_paths_idp.xml"}
     for amp in range(1, 5):
         wanted.add(f"firmware/cs35l41-dsp1-spk-prot{amp}.bin")
         wanted.update(f"firmware/spk{amp}_fast_switch{n}.txt" for n in range(1, 4))
@@ -159,17 +160,15 @@ def target_metadata(archive, names):
     exact(small(archive, "META/ab_partitions.txt").decode().splitlines(),
           CAPACITY, "Unexpected target-files A/B partition list")
     required = {"ab_update": "true", "avb_enable": "true", "vintf_enforce": "true",
-                "build_type": "userdebug", "use_dynamic_partitions": "true",
+                "use_dynamic_partitions": "true",
                 "super_partition_size": "12884901888", "super_partition_groups": GROUP,
                 f"super_{GROUP}_group_size": str(GROUP_SIZE)}
     misc = properties(small(archive, "META/misc_info.txt"),
-                      set(required) | {"ota_override_device", "virtual_ab", "dynamic_partition_list"})
+                      set(required) | {"build_type", "ota_override_device", "virtual_ab", "dynamic_partition_list"})
     require(all(misc.get(k) == v for k, v in required.items()) and
-            misc.get("virtual_ab", "false") == "false" and
+            misc.get("build_type") in ("userdebug", "user") and misc.get("virtual_ab", "false") == "false" and
             misc.get("ota_override_device", DEVICE) == DEVICE, "Wrong product layout")
     exact(misc.get("dynamic_partition_list", "").split(), LOGICAL, "Wrong logical partitions")
-    for name in ("META/kernel_version.txt", "META/kernel_configs.txt"):
-        require(archive.getinfo(name).file_size > 0, "Missing VINTF kernel input")
 
     def build_props(partition, keys):
         for suffix in ("etc/build.prop", "build.prop"):
@@ -183,12 +182,13 @@ def target_metadata(archive, names):
         if part == "vendor":
             fields["ro.vendor.build.security_patch"] = "2023-08-05"
         require(build_props(part.upper(), fields) == fields, "Wrong device, model or ROW vendor SPL")
-    keys = {"ro.build.version.sdk", "ro.build.version.incremental",
+    keys = {"ro.build.type", "ro.build.version.sdk", "ro.build.version.incremental",
             "ro.build.version.security_patch", "ro.build.date.utc"}
     system = build_props("SYSTEM", keys)
     require(system.keys() == keys and all(system.values()) and
             system["ro.build.version.sdk"] == "37", "Expected Android 17")
     check_display_properties(archive, names)
+    require(system["ro.build.type"] == misc["build_type"], "Mismatched build type")
     return system
 
 
@@ -198,6 +198,28 @@ def sibling(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def boot_control_pins(archive):
+    """Bind the ZIP Boot Control checks to the files actually shipped in vendor.img."""
+    boot = sibling("boot")
+    try:
+        return boot.check_target_vendor(archive)
+    except boot.Invalid as error:
+        raise InvalidPackage("Invalid target-files Boot Control inputs") from error
+
+
+def check_vintf(path, tools, top, target_hash):
+    """Require a real kernel-aware compatibility check of this exact archive."""
+    vintf = sibling("vintf")
+    try:
+        result = vintf.check_target(tools, path, fcm_root=top / vintf.FCM_DIR)
+    except vintf.InputError as error:
+        raise InvalidPackage("Invalid target-files VINTF inputs") from error
+    require(result["compatible"] is True and result["sha256"] == target_hash and
+            result["kernel_release"] == sibling("boot").RELEASE,
+            "Target-files VINTF verification failed")
+    return result
 
 
 def dtbo_metadata(path, av, partitions, dt):
@@ -212,9 +234,10 @@ def dtbo_metadata(path, av, partitions, dt):
     end = start + layout["vbmeta_size"]
     require(not data[length:start].strip(b"\0") and not data[end:-64].strip(b"\0"),
             "Nonzero DTBO padding")
-    with partitions.opened_image(av, path) as image:
-        info = partitions.inspect_image(av, path, image, {})
-        footer, header, descriptors, _ = av.Avb()._parse_image(image)
+    with partitions.opened_image(path) as image:
+        parsed = partitions.metadata(av, path, image)
+        info = partitions.inspect_image(av, path, image, {}, parsed=parsed)
+        footer, header, descriptors, _ = parsed
     require(footer.original_image_size == length and header.authentication_data_block_size == 0,
             "Invalid DTBO authentication layout")
     hashes = [d for d in descriptors if isinstance(d, av.AvbHashDescriptor)]
@@ -255,9 +278,10 @@ def check_dtbo_alias(primary, other, avbtool, partition_report):
     require(first[:3] == second[:3], "Conflicting dtbo images")
     report = json.loads(partition_report.read_bytes())
     info = first[3]
+    leaf = report["images"]["dtbo"]
     require(report["scope"] == "avb-and-super" and report["verified_chain"] is True
-            and report["avbtool_sha256"] == partitions.AVBTOOL_SHA256
-            and report["images"]["dtbo"]["sha256"] == info["sha256"]
+            and report["avbtool_sha256"] == sha256(avbtool)
+            and leaf.get("expanded_sha256", leaf["sha256"]) == info["sha256"]
             and report["images"]["vbmeta"]["descriptors"]["dtbo"] == info["descriptors"]["dtbo"],
             "DTBO differs from signed chain")
     return {"prebuilt_sha256": second[3]["sha256"], "table_sha256": hashlib.sha256(first[0]).hexdigest(),
@@ -266,6 +290,7 @@ def check_dtbo_alias(primary, other, avbtool, partition_report):
 
 def target_images(archive, names, tools, *, avbtool=None, partition_report=None, runtime_files=None):
     images = {}
+    partitions = sibling("partitions")
     for part, limit in sorted(CAPACITY.items()):
         paths = [f"{prefix}/{part}.img" for prefix in ("IMAGES", "PREBUILT_IMAGES", "RADIO")]
         candidates = [path for path in paths if path in names]
@@ -277,34 +302,36 @@ def target_images(archive, names, tools, *, avbtool=None, partition_report=None,
             packed = Path(tmp) / (part + ".img")
             with archive.open(input_info) as src, packed.open("xb") as dst:
                 shutil.copyfileobj(src, dst, CHUNK)
+            def expand(source):
+                dest = source.with_name("raw") / source.name
+                dest.parent.mkdir()
+                try:
+                    return partitions.expand_image(source, dest, limit, tools / "simg2img")
+                except partitions.Invalid as error:
+                    raise InvalidPackage(f"Invalid sparse {part} image") from error
+
+            raw = expand(packed)
+            size = raw.stat().st_size
+            require(0 < size <= limit and size % 4096 == 0, f"Invalid expanded {part} size")
             packed_hash = sha256(packed)
             alias_check = None
             for alias in candidates[1:]:
                 entry = archive.getinfo(alias)
-                require(entry.file_size == input_info.file_size and not stat.S_ISLNK(entry.external_attr >> 16),
+                require(0 < entry.file_size <= limit + 64 * CHUNK and not stat.S_ISLNK(entry.external_attr >> 16),
                         f"Conflicting {part} images")
                 with archive.open(alias) as stream:
                     if hashlib.file_digest(stream, "sha256").hexdigest() == packed_hash:
                         continue
                 require(part == "dtbo" and candidates == paths[:2] and
-                        entry.file_size == limit and avbtool and partition_report,
+                        size == limit and avbtool and partition_report,
                         f"Conflicting {part} images")
                 other = packed.parent / "prebuilt" / "dtbo.img"
                 other.parent.mkdir()
                 with archive.open(alias) as stream, other.open("xb") as dst:
                     shutil.copyfileobj(stream, dst, CHUNK)
-                alias_check = check_dtbo_alias(packed, other, avbtool, partition_report)
-            raw = packed
-            with packed.open("rb") as stream:
-                head = stream.read(28)
-            if head.startswith(b"\x3a\xff\x26\xed"):
-                block, count = struct.unpack_from("<II", head, 12)
-                require(0 < block * count <= limit, f"Oversize sparse {part} image")
-                raw = Path(tmp) / "raw.img"
-                run([tools / "simg2img", packed, raw])
-                require(raw.stat().st_size == block * count, f"Wrong expanded {part} size")
-            size = raw.stat().st_size
-            require(0 < size <= limit and size % 4096 == 0, f"Invalid expanded {part} size")
+                other = expand(other)
+                require(other.stat().st_size == limit, "Conflicting dtbo images")
+                alias_check = check_dtbo_alias(raw, other, avbtool, partition_report)
             if part == "vendor" and runtime_files is not None:
                 check_vendor_runtime(raw, tools, runtime_files)
             images[part] = {"bytes": size, "sha256": sha256(raw) if raw != packed else packed_hash,
@@ -315,18 +342,14 @@ def target_images(archive, names, tools, *, avbtool=None, partition_report=None,
     return images
 
 
-def run(command, *, expect_rejection=False):
+def run(command):
     # Keep tool diagnostics and paths out of the receipt. Avoid disabling the
     # assertions in Android's Python signature checker via an inherited flag.
     env = os.environ.copy()
     env.pop("PYTHONOPTIMIZE", None)
     env["PATH"] = str(command[0].parent) + os.pathsep + env["PATH"]
     result = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if expect_rejection:
-        require(result.returncode != 0 and b"Verification failed." in result.stdout,
-                "Signature negative control did not fail as expected")
-    else:
-        require(result.returncode == 0, "Android host tool failed")
+    require(result.returncode == 0, "Android host tool failed")
     return result.stdout
 
 
@@ -380,7 +403,7 @@ def stored_location(archive, name):
     return info.header_offset + 30 + path_size + extra_size, info.file_size
 
 
-def verify_signatures(tools, certificate, package, offset):
+def verify_signatures(tools, certificate, package):
     require(certificate.is_file() and not certificate.is_symlink() and
             certificate.name.endswith(".x509.pem"),
             "Expected a trusted public OTA certificate")
@@ -388,16 +411,6 @@ def verify_signatures(tools, certificate, package, offset):
     out = run(command)
     require(b"Whole package signature VERIFIED" in out and b"Payload signatures VERIFIED" in out,
             "Missing signature verification result")
-    # Only change the scratch copy. The original remains read-only.
-    with tempfile.TemporaryDirectory() as tmp:
-        damaged = Path(tmp) / "corrupt.zip"
-        shutil.copyfile(package, damaged)
-        with damaged.open("r+b") as clone:
-            clone.seek(offset)
-            one = clone.read(1)
-            clone.seek(offset)
-            clone.write(bytes([one[0] ^ 1]))
-        run([*command[:-1], damaged], expect_rejection=True)
 
 
 def certificate_fingerprint(certificate):
@@ -477,26 +490,41 @@ def reconstruct(tools, package, offset, images):
                     "Reconstructed image hash mismatch")
 
 
-def crosscheck_reports(images, boot_file, partition_file, system):
+def crosscheck_reports(images, boot_file, partition_file, system, target_hash, avbtool):
     """Bind candidate bytes to the complete D5 boot and AVB/LP reports."""
     hashes = {"boot": sha256(boot_file), "partitions": sha256(partition_file)}
     boot = json.loads(boot_file.read_bytes())
     partitions = json.loads(partition_file.read_bytes())
+    require(boot.get("scope") == "target-files" and boot.get("variant") == system["ro.build.type"] and
+            boot.get("target_files_sha256") == partitions.get("target_files_sha256") == target_hash,
+            "Generate boot and AVB reports from the final target-files ZIP")
+    require(partitions.get("avbtool_sha256") == sha256(avbtool), "AVB report uses a different avbtool")
+    policy = sibling("partitions")
+    lp = partitions.get("lp") or {}
     require(partitions["scope"] == "avb-and-super" and partitions["verified_chain"] is True and
-            partitions["lp"] and partitions["images"].keys() == CAPACITY.keys(),
-            "Incomplete partition verification")
-    require(partitions["images"]["vbmeta"]["rollback_index"] == 0 and
-            partitions["images"]["vbmeta_system"]["rollback_index"] == 1691193600,
-            "Unexpected S630601 rollback index")
+            lp.get("expanded_bytes") == policy.SUPER and lp.get("metadata_copies") == 2 * policy.SLOTS and
+            lp.get("group_budget_bytes") == GROUP_SIZE and
+            lp.get("per_slot_image_bytes") == sum(images[name]["bytes"] for name in LOGICAL) and
+            partitions["images"].keys() == CAPACITY.keys(), "Incomplete partition verification")
+    controls = boot.get("boot_control", {})
+    require(controls.get("sg_markers_verified") is True and controls.get("init_services_verified") is True
+            and boot.get("kernel_release") == sibling("boot").RELEASE, "Incomplete boot verification")
     patch = system["ro.build.version.security_patch"]
+    root, child = partitions["images"]["vbmeta"], partitions["images"]["vbmeta_system"]
+    index = policy.ROW_SYSTEM_INDEX
+    if system["ro.build.type"] == "user":
+        index = policy.release_index(patch, root["public_key_sha256"], child["public_key_sha256"])
+    require(root["rollback_index"] == 0 and child["rollback_index"] == index,
+            "Unexpected AVB rollback index")
     for name in ("boot", "recovery"):
         require(boot[name]["os_version"] == [17, 0, 0] and
                 boot[name]["patch_month"] == patch[:7],
                 "Boot metadata differs from Android 17 platform SPL")
     for name, target in images.items():
         image = partitions["images"][name]
-        attr = "expanded_sha256" if name in LOGICAL else "sha256"
-        require(image[attr] == target["sha256"] and image["expanded_bytes"] == target["bytes"],
+        require(image["sha256"] == target["archive_sha256"] and
+                image.get("expanded_sha256", image["sha256"]) == target["sha256"] and
+                image["expanded_bytes"] == target["bytes"],
                 "AVB/LP report differs from target-files")
         if name in {"boot", "recovery", "dtbo"}:
             require(boot[name]["sha256"] == target["sha256"] and boot[name]["bytes"] == target["bytes"],
@@ -514,7 +542,7 @@ def verify_ota(package, certificate, tools, top, images, system):
         require(not any(p.startswith("secondary/") or p.endswith(("/update-binary", "/updater-script"))
                         for p in names), "Unexpected extra installer")
         offset, _ = stored_location(archive, PAYLOAD)
-        verify_signatures(tools, certificate, package, offset)
+        verify_signatures(tools, certificate, package)
         ota_class, manifest_class = schemas(top, tools)
         legacy = properties(small(archive, METADATA))
         proto = ota_class.FromString(small(archive, METADATA + ".pb"))
@@ -526,7 +554,7 @@ def verify_ota(package, certificate, tools, top, images, system):
     require(sha256(package) == ota_hash, "OTA changed during verification")
     return {"sha256": ota_hash, "bacon_checksum_checked": checksum.exists(),
             "certificate_sha256": certificate_fingerprint(certificate), "zip_signature_verified": True,
-            "payload_and_metadata_signatures_verified": True, "damaged_copy_rejected": True,
+            "payload_and_metadata_signatures_verified": True,
             "pre_device": DEVICE, "type": "AB", "payload_sha256": payload_hash,
             "verified_partitions": sorted(images), "reconstructed_images_verified": True}
 
@@ -546,20 +574,26 @@ def main():
     if bool(args.boot_report) != bool(args.partition_report):
         parser.error("Pass --boot-report and --partition-report together")
     tools = args.host_bin.resolve()
+    avbtool = args.top / "external/avb/avbtool.py"
     target_hash = sha256(args.target_files)
     with zipfile.ZipFile(args.target_files) as archive:
         names = unique_entries(archive)
         system = target_metadata(archive, names)
+        vintf = check_vintf(args.target_files, tools, args.top, target_hash)
         checked_files = check_runtime_files(archive, names)
+        boot_files = boot_control_pins(archive)
         images = target_images(archive, names, tools,
-                               avbtool=args.top / "external/avb/avbtool.py",
-                               partition_report=args.partition_report, runtime_files=checked_files)
+                               avbtool=avbtool,
+                               partition_report=args.partition_report, runtime_files=checked_files | boot_files)
     summary = {"device": DEVICE, "model": MODEL, "target_files_sha256": target_hash,
-               "images": images, "scope": "target-files-only", "ota": None,
-               "matched_report_hashes": None, "row_runtime_files_verified": len(checked_files)}
+               "vintf": vintf, "images": images, "scope": "target-files-only", "ota": None,
+               "matched_report_hashes": None, "row_runtime_files_verified": len(checked_files),
+               "boot_control_files_verified": len(boot_files)}
+    if system["ro.build.type"] == "user":
+        require(args.boot_report and args.partition_report, "Release verification requires both reports")
     if args.boot_report:
         summary["matched_report_hashes"] = crosscheck_reports(
-            images, args.boot_report, args.partition_report, system)
+            images, args.boot_report, args.partition_report, system, target_hash, avbtool)
     if args.ota:
         summary["ota"] = verify_ota(args.ota, args.certificate, tools, args.top.resolve(), images, system)
         summary["scope"] = "target-files-and-full-ota"

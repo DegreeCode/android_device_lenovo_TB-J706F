@@ -6,7 +6,6 @@ on init
     # vold queries Boot Control in early-fs, before class_start early_hal.
     wait /dev/block/by-name/misc
     start vendor.boot-qti
-    write /sys/kernel/icnss/wpss_boot 1
 
 on fs
     mount_all /vendor/etc/fstab.qcom --early
@@ -15,5 +14,6 @@ on late-fs
     mount_all /vendor/etc/fstab.qcom --late
 
 on early-boot
-    # One asynchronous request after firmware and DSP mounts are available.
+    # Asynchronous requests after firmware and DSP mounts are available.
     write /sys/kernel/boot_adsp/boot 1
+    write /sys/kernel/icnss/wpss_boot 1

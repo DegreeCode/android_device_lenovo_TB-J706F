@@ -77,13 +77,35 @@ TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
 # Vendor blobs come from the 2023-08-05 ROW release.
 VENDOR_SECURITY_PATCH := 2023-08-05
 
-# Development AVB chain. A release needs independent signing and rollback review.
+# Production builds must supply both signing keys outside this tree.
 BOARD_AVB_ENABLE := true
 BOARD_AVB_VBMETA_SYSTEM := system system_ext product
 BOARD_AVB_VBMETA_SYSTEM_ALGORITHM := SHA256_RSA2048
-BOARD_AVB_VBMETA_SYSTEM_KEY_PATH := external/avb/test/data/testkey_rsa2048.pem
-# Match S630601 ROW (2023-08-05 UTC) during development. Revisit before release.
-BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX := 1691193600
+ifeq ($(TARGET_BUILD_VARIANT),user)
+    ifneq ($(words $(J706F_AVB_ROOT_KEY)):$(words $(J706F_AVB_SYSTEM_KEY)),1:1)
+        $(error Set J706F_AVB_ROOT_KEY and J706F_AVB_SYSTEM_KEY for user builds)
+    endif
+    J706F_AVB_KEYS := $(abspath $(J706F_AVB_ROOT_KEY) $(J706F_AVB_SYSTEM_KEY))
+    J706F_AVB_RESOLVED := $(foreach k,$(J706F_AVB_KEYS),$(or $(realpath $(k)),$(k)))
+    ifneq ($(strip $(findstring /external/avb/test/,$(J706F_AVB_KEYS) $(J706F_AVB_RESOLVED)) \
+                   $(filter testkey_%.pem,$(notdir $(J706F_AVB_KEYS) $(J706F_AVB_RESOLVED)))),)
+        $(error AVB test keys are forbidden for user builds)
+    endif
+    ifneq ($(words $(sort $(J706F_AVB_RESOLVED))),2)
+        $(error Supply distinct root and system keys)
+    endif
+    ifneq ($(shell test "$(PLATFORM_SECURITY_PATCH_TIMESTAMP)" -gt 1691193600 2>/dev/null && echo yes),yes)
+        $(error Release security patch timestamp must be newer than ROW)
+    endif
+    BOARD_AVB_ALGORITHM := SHA256_RSA4096
+    BOARD_AVB_KEY_PATH := $(J706F_AVB_ROOT_KEY)
+    BOARD_AVB_VBMETA_SYSTEM_KEY_PATH := $(J706F_AVB_SYSTEM_KEY)
+    BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX := $(PLATFORM_SECURITY_PATCH_TIMESTAMP)
+else
+    BOARD_AVB_VBMETA_SYSTEM_KEY_PATH := external/avb/test/data/testkey_rsa2048.pem
+    # Match S630601 ROW (2023-08-05 UTC) during development.
+    BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX := 1691193600
+endif
 BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX_LOCATION := 2
 
 # Service-owned AIDL fragments are supplied by their packages.
