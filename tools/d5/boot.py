@@ -33,7 +33,7 @@ LIMIT = {"boot": 64 << 20, "recovery": 96 << 20, "dtbo": 24 << 20}
 PAGE = 4096
 HEADER = 1660
 ADDRESSES = (0x8000, 0x1000000, 0, 0x100, 0x1F00000)
-RELEASE = "4.14.357-revanta.2026.12.26"
+RELEASE = "4.14.357-revanta.2026.12.27"
 # The ROW user build's buildvariant suffix is not part of this set.
 ROW_ARGS = (
     "console=ttyMSM0,115200n8 androidboot.hardware=qcom androidboot.console=ttyMSM0 "
@@ -320,7 +320,7 @@ def inspect(product, kernel, dtb, unpack, lz4, variant="userdebug"):
     require(codec == "gzip" and arm[56:60] == b"ARM\x64", "expected arm64 Image.gz")
     check_payload_privacy(arm)
     release = re.search(rb"Linux version (" + re.escape(RELEASE).encode() +
-                        rb") \(builder@localhost\)", arm)
+                        rb") \(builder@j706f\.local\)", arm)
     require(release, "expected Revanta release and generic Kbuild identity")
     banner = arm[release.start():release.start() + 1024].split(b"\n", 1)[0]
     require(b"r416183b" in banner and b"clang version 12.0.5" in banner and

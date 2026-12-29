@@ -11,7 +11,7 @@ TARGET_KERNEL_MIXED_MODE := false
 TARGET_KERNEL_CONFIG_EXT += $(DEVICE_PATH)/configs/kernel/revanta.config
 
 # checkvintf treats a leading dot in LOCALVERSION as a fourth numeric field.
-J706F_KERNEL_SUFFIX := -revanta.2026.12.26
+J706F_KERNEL_SUFFIX := -revanta.2026.12.27
 J706F_KERNEL_RELEASE := 4.14.357$(J706F_KERNEL_SUFFIX)
 
 # Prepare A17 Clang 12 and GNU binutils from the Android root:
@@ -42,5 +42,5 @@ TARGET_KERNEL_ADDITIONAL_FLAGS += \
     DTC_FLAGS="-@ -H epapr" \
     KCFLAGS=-fdebug-prefix-map=$(abspath $(dir $(TARGET_KERNEL_SOURCE)))=. \
     EXTRAVERSION= LOCALVERSION=$(J706F_KERNEL_SUFFIX) BUILD_NUMBER= \
-    KBUILD_BUILD_USER=builder KBUILD_BUILD_HOST=localhost \
+    KBUILD_BUILD_USER=builder KBUILD_BUILD_HOST=j706f.local \
     KBUILD_BUILD_VERSION=1 KBUILD_BUILD_TIMESTAMP="Mon Aug 28 13:45:16 CST 2023"

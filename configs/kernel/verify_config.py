@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 
-RELEASE = "4.14.357-revanta.2026.12.26"
+RELEASE = "4.14.357-revanta.2026.12.27"
 COMPILER = "clang-r416183b"
 VERSION = "12.0.5"
 OPTIMIZATION = "-O2"
@@ -80,7 +80,7 @@ def check_profile(values, mode):
         "MODULE_SIG_FORCE", "MODULE_UNLOAD", "WIREGUARD", "USERFAULTFD_MOVE",
         "FUSE_FS", "FUSE_PASSTHROUGH", "REFCOUNT_FULL", "SECURITY_DMESG_RESTRICT",
         "SECURITY_PERF_EVENTS_RESTRICT", "PSTORE", "PSTORE_RAM", "PSTORE_CONSOLE",
-        "TB_J706F_RAMOOPS",
+        "PSTORE_PMSG", "TB_J706F_RAMOOPS",
         "EROFS_FS_ZIP_ZSTD", "F2FS_FS_COMPRESSION", "F2FS_FS_LZO", "F2FS_FS_LZ4",
         "F2FS_FS_ZSTD", "UNICODE", "ZSTD_COMPRESS", "ZSTD_DECOMPRESS",
         "ARM64", "ARCH_SM6150", "ARCH_SDMMAGPIE", "IKCONFIG", "MODULES",
@@ -182,7 +182,7 @@ def verify(obj, reference, mode, config_only=False):
             raise ValueError("Unexpected kernel release")
         info = (obj / "include/generated/compile.h").read_text()
         if not all(value in info for value in (
-            'LINUX_COMPILE_BY "builder"', 'LINUX_COMPILE_HOST "localhost"',
+            'LINUX_COMPILE_BY "builder"', 'LINUX_COMPILE_HOST "j706f.local"',
             'Mon Aug 28 13:45:16 CST 2023', 'r416183b', f'clang version {VERSION}', f'LLD {VERSION}',
         )):
             raise ValueError("Unexpected build identity, timestamp or compiler")

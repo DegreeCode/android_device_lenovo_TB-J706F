@@ -69,7 +69,7 @@ class D5KernelTest(unittest.TestCase):
         result = subprocess.run(["make", "--no-print-directory", "-rR", "-f", "-"],
                                 cwd=self.root, input=fixture, capture_output=True, text=True, check=True)
         args = result.stdout.splitlines()
-        self.assertEqual(args.pop(0), "4.14.357-revanta.2026.12.26")
+        self.assertEqual(args.pop(0), "4.14.357-revanta.2026.12.27")
         split = args.index("HEADERS_INSTALL")
         values = dict(item.split("=", 1) for item in args[:split])
         headers = dict(item.split("=", 1) for item in args[split + 1:])
@@ -77,7 +77,8 @@ class D5KernelTest(unittest.TestCase):
             self.assertEqual(headers[key], values[key])
         values.update(headers)
         for key, value in {"LLVM_IAS": "1", "AR": "llvm-ar", "NM": "llvm-nm", "LD": "ld.lld",
-                           "CLANG_TRIPLE": "aarch64-linux-gnu-", "LOCALVERSION": "-revanta.2026.12.26",
+                           "CLANG_TRIPLE": "aarch64-linux-gnu-", "LOCALVERSION": "-revanta.2026.12.27",
+                           "KBUILD_BUILD_USER": "builder", "KBUILD_BUILD_HOST": "j706f.local",
                            "BUILD_NUMBER": "", "DTC_EXT": "", "DTC_FLAGS": "-@ -H epapr"}.items():
             self.assertEqual(values[key], value)
         self.assertTrue(values["CC"].endswith("/clang-r416183b/bin/clang.real"))
@@ -120,7 +121,7 @@ class D5KernelTest(unittest.TestCase):
         release.write_text(config.RELEASE + "\n")
         (generated / "utsrelease.h").write_text(f'#define UTS_RELEASE "{config.RELEASE}"\n')
         (generated / "compile.h").write_text(
-            '#define LINUX_COMPILE_BY "builder"\n#define LINUX_COMPILE_HOST "localhost"\n'
+            '#define LINUX_COMPILE_BY "builder"\n#define LINUX_COMPILE_HOST "j706f.local"\n'
             '#define UTS_VERSION "#1 SMP PREEMPT Mon Aug 28 13:45:16 CST 2023"\n'
             '#define LINUX_COMPILER "Android (based on r416183b) clang version 12.0.5, LLD 12.0.5"\n')
         (release.parent / "auto.conf.cmd").write_text(
@@ -219,7 +220,7 @@ class D5KernelTest(unittest.TestCase):
             config.verify(self.root, ref, mode, True)
         ref.write_text(original)
         for key in ("USERFAULTFD", "CFI_CLANG", "SHADOW_CALL_STACK", "AS_IS_LLVM", "KFENCE",
-                    "CC_STACKPROTECTOR_STRONG", "MODULE_SIG_FORCE", "TB_J706F_RAMOOPS",
+                    "CC_STACKPROTECTOR_STRONG", "MODULE_SIG_FORCE", "PSTORE_PMSG", "TB_J706F_RAMOOPS",
                     "USERFAULTFD_MOVE", "F2FS_FS_ZSTD", "EROFS_FS_ZIP_ZSTD", "WIREGUARD"):
             built.write_text(text.replace(f"CONFIG_{key}=y\n", ""))
             with self.assertRaisesRegex(ValueError, key):
