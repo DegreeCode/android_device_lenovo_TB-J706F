@@ -62,9 +62,13 @@ combinations use the same chip mode ID as the driver's dynamic matrix.
 The station-only supplicant overlay keeps the vendor AIDL service from
 registering wlan0 as its P2P management interface.
 
-The sensor registry is seeded from the read-only factory tree. A bind mount
-redirects registry updates, including the temporary file in the parent
-directory, to RAM. Speaker initialization reads each channel's factory
+At post-fs-data the sensor service seeds an encrypted device-local registry
+under /data/vendor/j706f-sensors and reuses its S630601 generation on reboot.
+A bind mount covers the registry directory, including its temporary file.
+If the encryption policy cannot be read or staging fails, the service tries
+a temporary RAM copy. The factory persist mount remains read-only.
+Modem state remains volatile. A diagnostic helper reports only differing
+byte and sector counts relative to the originals, never file contents. Speaker initialization reads each channel's factory
 record locally. It validates all four words before loading CAL_R and checks
 the mixer readback. It never substitutes a calibration or enables the
 amplifiers. Channels 1 and 3 use the right slot and 2 and 4 the left slot

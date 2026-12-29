@@ -19,4 +19,5 @@ on early-boot
     write /sys/kernel/boot_cdsp/boot 1
 
 on post-fs-data
+    mkdir /data/vendor/camera 0770 camera camera
     mkdir /data/vendor/bluetooth 0770 bluetooth bluetooth

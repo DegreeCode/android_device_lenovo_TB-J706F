@@ -17,6 +17,10 @@ firmware_directories /vendor/firmware_mnt/image/
 /dev/wcd-dsp-glink        0660    system    audio
 /dev/sensors              0660    system    system
 /dev/video*               0660    system    camera
+/dev/media*               0660    system    camera
+/dev/v4l-subdev*          0660    system    camera
+/dev/synx_device          0660    root      camera
+/dev/cvp*                 0660    system    camera
 /dev/kgsl-3d0             0666    system    system
 /dev/mdss_rotator         0664    system    system
 /dev/ion                  0664    system    system

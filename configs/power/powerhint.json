@@ -1,0 +1,22 @@
+{
+  "Nodes": [
+    {
+      "Name": "LittleMin",
+      "Path": "/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq",
+      "Values": ["1804800", "1708800", "300000"],
+      "DefaultIndex": 2
+    },
+    {
+      "Name": "BigMin",
+      "Path": "/sys/devices/system/cpu/cpufreq/policy6/scaling_min_freq",
+      "Values": ["2208000", "1939200", "300000"],
+      "DefaultIndex": 2
+    }
+  ],
+  "Actions": [
+    {"PowerHint": "INTERACTION", "Node": "LittleMin", "Duration": 240, "Value": "1708800"},
+    {"PowerHint": "INTERACTION", "Node": "BigMin", "Duration": 240, "Value": "1939200"},
+    {"PowerHint": "LAUNCH", "Node": "LittleMin", "Duration": 750, "Value": "1804800"},
+    {"PowerHint": "LAUNCH", "Node": "BigMin", "Duration": 750, "Value": "2208000"}
+  ]
+}

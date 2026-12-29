@@ -60,3 +60,15 @@ set_prop(vendor_j706f_ready, vendor_j706f_ready_prop)
 allow vendor_j706f_ready self:qipcrtr_socket { create getattr read write };
 allow vendor_init vendor_ssr_device:chr_file setattr;
 neverallow { vendor_j706f_ready vendor_j706f_stage vendor_j706f_rmt vendor_j706f_registry vendor_j706f_speaker } dev_type:blk_file { write append };
+
+# Only this board's sensor registry is writable. Never grant writes
+# to the original persist tree or to other vendor data.
+type vendor_j706f_sensor_store, file_type, data_file_type;
+allow vendor_j706f_registry vendor_data_file:dir search;
+allow vendor_init vendor_j706f_sensor_store:dir create_dir_perms;
+allow init vendor_j706f_sensor_store:dir search;
+allow vendor_j706f_registry vendor_j706f_sensor_store:dir { create_dir_perms ioctl };
+allowxperm vendor_j706f_registry vendor_j706f_sensor_store:dir ioctl FS_IOC_GET_ENCRYPTION_POLICY_EX;
+allow vendor_j706f_registry vendor_j706f_sensor_store:file create_file_perms;
+allow { vendor_adsprpcd hal_sensors_default vendor_sensors_qti } vendor_j706f_sensor_store:dir create_dir_perms;
+allow { vendor_adsprpcd hal_sensors_default vendor_sensors_qti } vendor_j706f_sensor_store:file create_file_perms;

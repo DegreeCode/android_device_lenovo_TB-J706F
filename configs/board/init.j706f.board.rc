@@ -1,12 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 
-# /dev is tmpfs. Factory storage remains read-only. Seed the entire registry
-# directory, since the DSP also writes ../temp.json during atomic updates.
+# Seed the whole sensor registry including its parent temp.json.
+# Leave factory storage read-only and keep modem staging in tmpfs.
 on post-fs
     mkdir /dev/j706f-registry 0700 system system
     mkdir /dev/j706f-rmt 0700 root root
-    exec_start vendor.j706f-registry
     exec_start vendor.j706f-radio-stage
+
+on post-fs-data
+    mkdir /data/vendor/j706f-sensors 0700 system system
+    exec_start vendor.j706f-registry
+
+on property:vendor.j706f.registry.staged=disk
+    mount none /data/vendor/j706f-sensors/registry-s630601-v1 /mnt/vendor/persist/sensors/registry bind
 
 on property:vendor.j706f.registry.staged=1
     mount none /dev/j706f-registry /mnt/vendor/persist/sensors/registry bind
@@ -75,3 +81,13 @@ on property:sys.shutdown.requested=*
 # Reassert default stereo after the HAL has loaded the ROW mixer defaults.
 on property:sys.boot_completed=1
     start vendor.j706f-speaker
+
+# Four read-only snapshots at boot completion and after 30, 120 and 300 s.
+service vendor.j706f-radio-delta /vendor/bin/j706f-radio-stage --measure
+    user root
+    capabilities
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1 && property:vendor.j706f.radio.staged=1
+    start vendor.j706f-radio-delta

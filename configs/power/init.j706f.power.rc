@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# The kernel starts in performance mode. Resume frequency scaling once
+# the power HAL is available, without changing maximum frequency limits.
+on property:init.svc.vendor.power-hal-aidl=running
+    write /sys/devices/system/cpu/cpufreq/policy0/scaling_governor schedutil
+    write /sys/devices/system/cpu/cpufreq/policy6/scaling_governor schedutil
+    setprop vendor.powerhal.init 1

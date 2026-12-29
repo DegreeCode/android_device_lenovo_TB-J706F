@@ -7,3 +7,4 @@
 /vendor/bin/j706f-radio-ready      u:object_r:vendor_j706f_ready_exec:s0
 /dev/j706f-registry(/.*)?         u:object_r:vendor_j706f_sensor_ram:s0
 /dev/j706f-rmt(/.*)?              u:object_r:vendor_j706f_radio_ram:s0
+/data/vendor/j706f-sensors(/.*)?  u:object_r:vendor_j706f_sensor_store:s0
