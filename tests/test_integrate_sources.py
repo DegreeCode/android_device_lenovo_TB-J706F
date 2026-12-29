@@ -22,7 +22,7 @@ TOOL = ROOT / "tools/d5/integrate_sources.py"
 ART_REV = "747707d6ce1c145f2249f120c692e0aeb2b8a257"
 CONN_REV = "7c04d866538e6f689823b769fb5c1e614ca0e295"
 BPF_REV = "1787201ef62581ee5532fdb1e5b0cbc3fb137dab"
-KERNEL_REV = "6388303936e19a3b9bb306b8c09ad2e853afea076f2322108c7382ca01351f43"
+KERNEL_REV = "8c1bb7628c312c204bd51ca6dde208ffb911febf6434dbb7d25d6e1f099d3208"
 
 CAF_RC = b"""# Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
 # SPDX-License-Identifier: BSD-3-Clause-Clear
@@ -103,7 +103,7 @@ class Fixture:
         (self.device / "device.mk").write_text(
             "LOCAL_PATH := device/lenovo/J706F\n")
         (self.device / "configs/kernel/BoardConfigKernel.mk").write_text(
-            "J706F_KERNEL_SUFFIX := -revanta.2026.12.25\n"
+            "J706F_KERNEL_SUFFIX := -revanta.2026.12.26\n"
             "J706F_KERNEL_RELEASE := 4.14.357$(J706F_KERNEL_SUFFIX)\n")
         (self.device / "tools/d5/s630601.json").write_text(
             json.dumps({"revision": KERNEL_REV}) + "\n")
@@ -329,12 +329,12 @@ class IntegrateSourcesTest(unittest.TestCase):
                 self.assertEqual(snapshot(fixture.root), baseline)
 
         board_kernel = fixture.device / "configs/kernel/BoardConfigKernel.mk"
-        board_kernel.write_text("J706F_KERNEL_SUFFIX := -revanta.2026.12.24\n")
+        board_kernel.write_text("J706F_KERNEL_SUFFIX := -revanta.2026.12.25\n")
         result = fixture.run("--apply")
         self.assertEqual(result.returncode, 1)
         self.assertIn("kernel suffix", result.stderr)
         board_kernel.write_text(
-            "J706F_KERNEL_SUFFIX := -revanta.2026.12.25\n"
+            "J706F_KERNEL_SUFFIX := -revanta.2026.12.26\n"
             "J706F_KERNEL_RELEASE := 4.14.357$(J706F_KERNEL_SUFFIX)\n")
         self.assertEqual(snapshot(fixture.root), baseline)
 

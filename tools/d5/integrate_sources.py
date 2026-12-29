@@ -22,8 +22,8 @@ PLATFORM = json.loads(Path(__file__).with_name("platform-revisions.json").read_t
 ART_REV = PLATFORM["art"]
 CONNECTIVITY_REV = PLATFORM["packages/modules/Connectivity"]
 SYSTEM_BPF_REV = PLATFORM["system/bpf"]
-KERNEL_REV = "6388303936e19a3b9bb306b8c09ad2e853afea076f2322108c7382ca01351f43"
-KERNEL_SUFFIX = "-revanta.2026.12.25"
+KERNEL_REV = "8c1bb7628c312c204bd51ca6dde208ffb911febf6434dbb7d25d6e1f099d3208"
+KERNEL_SUFFIX = "-revanta.2026.12.26"
 
 DEVICE = Path("device/lenovo/J706F")
 KERNEL = Path("kernel/lenovo/sm6150")
@@ -242,7 +242,7 @@ def preflight(root):
     kit = root / KIT
     missing_kit = [name for name in KIT_FILES if not (kit / name).is_file()]
     require(not missing_kit,
-            "pinned .25 kernel kit is incomplete: " + ", ".join(missing_kit))
+            "pinned .26 kernel kit is incomplete: " + ", ".join(missing_kit))
 
     check_kernel(paths["device"], paths["kernel"])
     check_revisions([

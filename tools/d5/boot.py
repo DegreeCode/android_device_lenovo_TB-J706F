@@ -32,7 +32,7 @@ LIMIT = {"boot": 64 << 20, "recovery": 96 << 20, "dtbo": 24 << 20}
 PAGE = 4096
 HEADER = 1660
 ADDRESSES = (0x8000, 0x1000000, 0, 0x100, 0x1F00000)
-RELEASE = "4.14.357-revanta.2026.12.25"
+RELEASE = "4.14.357-revanta.2026.12.26"
 # The ROW user build's buildvariant suffix is not part of this set.
 ROW_ARGS = (
     "console=ttyMSM0,115200n8 androidboot.hardware=qcom androidboot.console=ttyMSM0 "

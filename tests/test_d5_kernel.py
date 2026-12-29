@@ -69,7 +69,7 @@ class D5KernelTest(unittest.TestCase):
         result = subprocess.run(["make", "--no-print-directory", "-rR", "-f", "-"],
                                 cwd=self.root, input=fixture, capture_output=True, text=True, check=True)
         args = result.stdout.splitlines()
-        self.assertEqual(args.pop(0), "4.14.357-revanta.2026.12.25")
+        self.assertEqual(args.pop(0), "4.14.357-revanta.2026.12.26")
         split = args.index("HEADERS_INSTALL")
         values = dict(item.split("=", 1) for item in args[:split])
         headers = dict(item.split("=", 1) for item in args[split + 1:])
@@ -77,7 +77,7 @@ class D5KernelTest(unittest.TestCase):
             self.assertEqual(headers[key], values[key])
         values.update(headers)
         for key, value in {"LLVM_IAS": "1", "AR": "llvm-ar", "NM": "llvm-nm", "LD": "ld.lld",
-                           "CLANG_TRIPLE": "aarch64-linux-gnu-", "LOCALVERSION": "-revanta.2026.12.25",
+                           "CLANG_TRIPLE": "aarch64-linux-gnu-", "LOCALVERSION": "-revanta.2026.12.26",
                            "BUILD_NUMBER": "", "DTC_EXT": "", "DTC_FLAGS": "-@ -H epapr"}.items():
             self.assertEqual(values[key], value)
         self.assertTrue(values["CC"].endswith("/clang-r416183b/bin/clang.real"))
@@ -219,7 +219,7 @@ class D5KernelTest(unittest.TestCase):
             config.verify(self.root, ref, mode, True)
         ref.write_text(original)
         for key in ("USERFAULTFD", "CFI_CLANG", "SHADOW_CALL_STACK", "AS_IS_LLVM", "KFENCE",
-                    "CC_STACKPROTECTOR_STRONG", "MODULE_SIG_FORCE",
+                    "CC_STACKPROTECTOR_STRONG", "MODULE_SIG_FORCE", "TB_J706F_RAMOOPS",
                     "USERFAULTFD_MOVE", "F2FS_FS_ZSTD", "EROFS_FS_ZIP_ZSTD", "WIREGUARD"):
             built.write_text(text.replace(f"CONFIG_{key}=y\n", ""))
             with self.assertRaisesRegex(ValueError, key):

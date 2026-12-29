@@ -14,7 +14,7 @@ SPEC = importlib.util.spec_from_file_location(
     "j706f_vintf", Path(__file__).resolve().parents[1] / "tools/d5/vintf.py")
 v = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(v)
-RELEASE = "4.14.357-revanta.2026.12.25"
+RELEASE = "4.14.357-revanta.2026.12.26"
 CONFIG = b"CONFIG_ARM64=y\nCONFIG_TEST=m\n"
 PROPS = b"ro.product.first_api_level=29\nro.product.vendor.device=J706F\n"
 
