@@ -37,6 +37,23 @@ PAYLOAD = "payload.bin"
 PROPERTIES = "payload_properties.txt"
 HEADER = struct.Struct(">4sQQI")
 CHUNK = 1024 * 1024
+POSTINSTALL = {
+    "RUN_POSTINSTALL_system": "true",
+    "POSTINSTALL_PATH_system": "system/bin/backuptool_postinstall.sh",
+    "FILESYSTEM_TYPE_system": "ext4",
+    "POSTINSTALL_OPTIONAL_system": "true",
+}
+UPDATER_FILES = (
+    "SYSTEM/bin/otapreopt_script",
+    "SYSTEM/bin/update_engine",
+    "SYSTEM/bin/update_verifier",
+    "SYSTEM/bin/backuptool_ab.sh",
+    "SYSTEM/bin/backuptool_ab.functions",
+    "SYSTEM/bin/backuptool_postinstall.sh",
+    "SYSTEM/addon.d/50-lineage.sh",
+    "SYSTEM_EXT/priv-app/Updater/Updater.apk",
+    "SYSTEM_EXT/etc/init/init.lineage-updater.rc",
+)
 
 
 class InvalidPackage(ValueError):
@@ -143,9 +160,9 @@ def exact(items, expected, message):
 
 
 DISPLAY_PROPERTIES = {
-    "VENDOR": {"vendor.gralloc.disable_ubwc": "1", "vendor.display.disable_skip_validate": "1"},
+    "VENDOR": {"vendor.gralloc.disable_ubwc": "0", "vendor.display.disable_skip_validate": "0"},
     "SYSTEM": {"ro.surface_flinger.max_frame_buffer_acquired_buffers": "3",
-               "debug.sf.predict_hwc_composition_strategy": "0"},
+               "debug.sf.predict_hwc_composition_strategy": "1"},
 }
 
 
@@ -166,6 +183,13 @@ def check_display_properties(archive, names):
 def target_metadata(archive, names):
     exact(small(archive, "META/ab_partitions.txt").decode().splitlines(),
           CAPACITY, "Unexpected target-files A/B partition list")
+    config = "META/postinstall_config.txt"
+    require(config in names and properties(small(archive, config)) == POSTINSTALL,
+            "Unexpected Lineage A/B postinstall configuration")
+    for path in UPDATER_FILES:
+        require(path in names and archive.getinfo(path).file_size > 0 and
+                not stat.S_ISLNK(archive.getinfo(path).external_attr >> 16),
+                "Missing Lineage A/B component: " + path)
     required = {"ab_update": "true", "avb_enable": "true", "vintf_enforce": "true",
                 "use_dynamic_partitions": "true",
                 "super_partition_size": "12884901888", "super_partition_groups": GROUP,
@@ -474,6 +498,14 @@ def verify_manifest(manifest, images):
     exact(dynamic.groups[0].partition_names, LOGICAL, "Unexpected dynamic partition")
     for entry in manifest.partitions:
         target = images[entry.partition_name]
+        if entry.partition_name == "system":
+            require(entry.run_postinstall and entry.postinstall_optional and
+                    entry.postinstall_path == POSTINSTALL["POSTINSTALL_PATH_system"] and
+                    entry.filesystem_type == POSTINSTALL["FILESYSTEM_TYPE_system"],
+                    "Incorrect system postinstall in payload")
+        else:
+            require(not entry.run_postinstall and not entry.postinstall_path,
+                    "Unexpected postinstall outside system")
         info = entry.new_partition_info
         require(not entry.HasField("old_partition_info") and entry.operations and
                 info.size == target["bytes"] and info.hash.hex() == target["sha256"],
@@ -526,6 +558,10 @@ def crosscheck_reports(images, boot_file, partition_file, system, target_hash, a
             and boot.get("kernel_release") == sibling("boot").RELEASE, "Incomplete boot verification")
     patch = system["ro.build.version.security_patch"]
     root, child = partitions["images"]["vbmeta"], partitions["images"]["vbmeta_system"]
+    for name, report in partitions["images"].items():
+        flags = report.get("flags")
+        require(type(flags) is int and flags == policy.header_flags(name),
+                name + " unexpected AVB header flags")
     index = policy.ROW_SYSTEM_INDEX
     if system["ro.build.type"] == "user":
         index = policy.release_index(patch, root["public_key_sha256"], child["public_key_sha256"])
@@ -554,7 +590,7 @@ def verify_ota(package, certificate, tools, top, images, system):
         require(checksum.read_text().split() == [ota_hash, package.name], "Wrong bacon checksum")
     with zipfile.ZipFile(package) as archive:
         names = unique_entries(archive)
-        require(not any(p.startswith("secondary/") or p.endswith(("/update-binary", "/updater-script"))
+        require(not any(p.startswith(("secondary/", "J706F/")) or p.endswith(("/update-binary", "/updater-script"))
                         for p in names), "Unexpected extra installer")
         offset, _ = stored_location(archive, PAYLOAD)
         verify_signatures(tools, certificate, package)
@@ -588,6 +624,8 @@ def main():
         parser.error("Pass --ota and --certificate together")
     if bool(args.boot_report) != bool(args.partition_report):
         parser.error("Pass --boot-report and --partition-report together")
+    if args.ota and not args.partition_report:
+        parser.error("--ota requires --boot-report and --partition-report")
     tools = args.host_bin.resolve()
     avbtool = args.top / "external/avb/avbtool.py"
     target_hash = sha256(args.target_files)

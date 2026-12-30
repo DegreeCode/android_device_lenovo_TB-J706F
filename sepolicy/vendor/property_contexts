@@ -2,3 +2,9 @@
 vendor.j706f.registry.staged u:object_r:vendor_j706f_registry_prop:s0 exact enum 1 disk
 vendor.j706f.radio.staged    u:object_r:vendor_j706f_stage_prop:s0 exact bool
 vendor.j706f.radio.ready     u:object_r:vendor_j706f_ready_prop:s0 exact bool
+vendor.j706f.gesture.dclick        u:object_r:vendor_j706f_control_prop:s0 exact enum 0 1
+vendor.j706f.hbm.enable            u:object_r:vendor_j706f_control_prop:s0 exact enum 0 1
+vendor.j706f.pen.writemode         u:object_r:vendor_j706f_control_prop:s0 exact enum 0 1
+vendor.j706f.battery.enable_charge u:object_r:vendor_j706f_control_prop:s0 exact enum 0 1
+vendor.j706f.battery.enable_supply u:object_r:vendor_j706f_control_prop:s0 exact enum 0 1
+persist.vendor.j706f.battery.protect u:object_r:vendor_j706f_battery_protect_prop:s0 exact enum 0 1

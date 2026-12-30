@@ -91,3 +91,23 @@ service vendor.j706f-radio-delta /vendor/bin/j706f-radio-stage --measure
 
 on property:sys.boot_completed=1 && property:vendor.j706f.radio.staged=1
     start vendor.j706f-radio-delta
+
+# The SMB5 switch is root-owned. The daemon needs no capabilities.
+service vendor.j706f-battery-protect /vendor/bin/j706f-battery-protect
+    class main
+    user root
+    group root
+    capabilities
+    disabled
+    gentle_kill
+
+on property:persist.vendor.j706f.battery.protect=1
+    start vendor.j706f-battery-protect
+
+on property:persist.vendor.j706f.battery.protect=0
+    stop vendor.j706f-battery-protect
+    write /sys/class/power_supply/battery/charging_enabled 1
+
+on shutdown
+    stop vendor.j706f-battery-protect
+    write /sys/class/power_supply/battery/charging_enabled 1

@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+type vendor_j706f_hvdcp_data, file_type, data_file_type;
+allow vendor_init vendor_j706f_hvdcp_data:dir create_dir_perms;
+allow vendor_hvdcp vendor_data_file:dir search;
+allow vendor_hvdcp vendor_j706f_hvdcp_data:dir rw_dir_perms;
+allow vendor_hvdcp vendor_j706f_hvdcp_data:file create_file_perms;

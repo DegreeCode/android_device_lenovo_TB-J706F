@@ -2,3 +2,4 @@
 
 on post-fs-data
     mkdir /data/vendor/tzstorage 0770 system system
+    mkdir /data/vendor/qtee 0770 system system

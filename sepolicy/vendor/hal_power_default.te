@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: Apache-2.0
+# The platform grants transfer to HAL servers. Allow the observed callback.
+allow servicemanager hal_power_default:binder call;

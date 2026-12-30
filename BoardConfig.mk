@@ -66,6 +66,11 @@ TARGET_COPY_OUT_VENDOR := vendor
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_SYSTEM_EXTIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_PRODUCTIMAGE_FILE_SYSTEM_TYPE := ext4
+# Leave ext4 space for optional add-ons in each slot. Keep the ROW group
+# limit fixed so a full update can coexist with the running slot.
+BOARD_PRODUCTIMAGE_PARTITION_RESERVED_SIZE := 1073741824
+BOARD_SYSTEM_EXTIMAGE_PARTITION_RESERVED_SIZE := 134217728
+BOARD_SYSTEMIMAGE_PARTITION_RESERVED_SIZE := 134217728
 BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_USERDATAIMAGE_FILE_SYSTEM_TYPE := f2fs
 BOARD_USES_METADATA_PARTITION := true
@@ -79,6 +84,8 @@ VENDOR_SECURITY_PATCH := 2023-08-05
 
 # Production builds must supply both signing keys outside this tree.
 BOARD_AVB_ENABLE := true
+# Allow addon.d to change target filesystems while retaining signed boot hashes.
+BOARD_AVB_MAKE_VBMETA_IMAGE_ARGS += --flags 1
 BOARD_AVB_VBMETA_SYSTEM := system system_ext product
 BOARD_AVB_VBMETA_SYSTEM_ALGORITHM := SHA256_RSA2048
 ifeq ($(TARGET_BUILD_VARIANT),user)
@@ -112,12 +119,22 @@ BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX_LOCATION := 2
 DEVICE_MANIFEST_FILE := \
     $(DEVICE_PATH)/configs/vintf/manifest.xml \
     $(DEVICE_PATH)/configs/security/manifest.xml \
+    $(DEVICE_PATH)/configs/security/qteeconnector.xml \
+    $(DEVICE_PATH)/configs/security/drm_clearkey.xml \
+    $(DEVICE_PATH)/configs/security/drm_widevine.xml \
     $(DEVICE_PATH)/configs/audio/manifest.xml \
+    $(DEVICE_PATH)/configs/audio/dolby.xml \
+    $(DEVICE_PATH)/configs/peripherals/alarm.xml \
     $(DEVICE_PATH)/configs/peripherals/camera.xml \
     $(DEVICE_PATH)/configs/peripherals/bluetooth.xml \
+    $(DEVICE_PATH)/configs/peripherals/display_color.xml \
+    $(DEVICE_PATH)/configs/peripherals/fingerprint.xml \
+    $(DEVICE_PATH)/configs/peripherals/gnss.xml \
+    $(DEVICE_PATH)/configs/peripherals/sensorscalibrate.xml \
     $(DEVICE_PATH)/configs/peripherals/omx.xml
 DEVICE_MATRIX_FILE := hardware/qcom-caf/common/compatibility_matrix.xml
 DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += hardware/qcom-caf/common/vendor_framework_compatibility_matrix.xml
+DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += $(DEVICE_PATH)/configs/vintf/framework_compatibility_matrix.xml
 
 TARGET_SEPOLICY_DIR := msmsteppe
 include device/qcom/sepolicy_vndr/SEPolicy.mk

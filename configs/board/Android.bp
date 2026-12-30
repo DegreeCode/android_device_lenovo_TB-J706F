@@ -33,3 +33,9 @@ cc_binary {
     defaults: ["j706f-board-defaults"],
     srcs: ["radio_ready.cpp"],
 }
+
+cc_binary {
+    name: "j706f-battery-protect",
+    defaults: ["j706f-board-defaults"],
+    srcs: ["battery_protect.cpp"],
+}

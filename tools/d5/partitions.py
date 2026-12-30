@@ -198,13 +198,18 @@ def metadata(av, path, image):
     return footer, h, descriptors, blob[:end]
 
 
+def header_flags(name):
+    # HASHTREE_DISABLED applies to the entire chain only at its root.
+    return 1 if name == "vbmeta" else 0
+
+
 def inspect_image(av, path, image, trust, *, parsed=None):
     name = path.stem
     check_capacity(name, image.image_size)
     size = image.image_size
     footer, h, descriptors, raw = parsed or metadata(av, path, image)
     algorithm = av.lookup_algorithm_by_type(h.algorithm_type)[0]
-    require(algorithm == META.get(name, "NONE") and h.flags == 0, name + " algorithm or flags")
+    require(algorithm == META.get(name, "NONE") and h.flags == header_flags(name), name + " algorithm or flags")
     require(len(raw) == h.SIZE + h.authentication_data_block_size + h.auxiliary_data_block_size,
             name + " truncated vbmeta")
     rows = {}
@@ -226,7 +231,7 @@ def inspect_image(av, path, image, trust, *, parsed=None):
         rows[target] = d
     require(set(rows) == COVERED.get(name, {name}), name + " incomplete coverage")
     info = {"sha256": file_digest(path), "file_bytes": path.stat().st_size,
-            "expanded_bytes": size, "algorithm": algorithm,
+            "expanded_bytes": size, "algorithm": algorithm, "flags": h.flags,
             "rollback_index": h.rollback_index,
             "descriptors": {n: sha(d.encode()) for n, d in rows.items()}}
     if name in META:

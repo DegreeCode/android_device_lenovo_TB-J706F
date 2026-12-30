@@ -68,9 +68,21 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(int(board["BOARD_SUPER_PARTITION_SIZE"]), part.SUPER)
         self.assertEqual(int(board["BOARD_QTI_DYNAMIC_PARTITIONS_SIZE"]), part.GROUP)
 
+    def test_addon_reserves(self):
+        board = fields("BoardConfig.mk")
+        for image, mib in (("PRODUCT", 1024), ("SYSTEM_EXT", 128), ("SYSTEM", 128)):
+            prefix = f"BOARD_{image}IMAGE_"
+            self.assertEqual(board[prefix + "FILE_SYSTEM_TYPE"], "ext4")
+            self.assertEqual(int(board[prefix + "PARTITION_RESERVED_SIZE"]), mib << 20)
+            self.assertNotIn(prefix + "PARTITION_SIZE", board)
+
     def test_avb_ownership(self):
         board = fields("BoardConfig.mk")
         self.assertEqual(board["BOARD_AVB_ENABLE"], "true")
+        args = re.findall(r"(?m)^(BOARD_AVB_\w+).*?--flags\s+(\S+)", text("BoardConfig.mk"))
+        self.assertEqual(args, [("BOARD_AVB_MAKE_VBMETA_IMAGE_ARGS", "1")])
+        self.assertIn("POSTINSTALL_PATH_system=system/bin/backuptool_postinstall.sh",
+                      text("device.mk").split())
         self.assertEqual(board["BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX_LOCATION"], "2")
         chained = LOGICAL - {"vendor"}
         self.assertCountEqual(board["BOARD_AVB_VBMETA_SYSTEM"].split(), chained)
@@ -129,6 +141,8 @@ class LayoutTest(unittest.TestCase):
         _, fs, opts, flags = normal["/data"]
         self.assertEqual(fs, "f2fs")
         self.assertIn("inlinecrypt", opts)
+        self.assertNotIn("fsync_mode=nobarrier", opts)
+        self.assertEqual(normal["none"], ("/dev/block/zram0", "swap", {"defaults"}, {"zramsize=50%"}))
         self.assertTrue({"fileencryption=ice", "wrappedkey", "latemount", "checkpoint=fs"} <= flags)
         self.assertNotIn("wrappedkey", normal["/metadata"][3])
 
@@ -149,6 +163,9 @@ class LayoutTest(unittest.TestCase):
         for stage, arg in (("fs", "early"), ("late-fs", "late")):
             self.assertRegex(init, rf"(?m)^on {stage}\n +mount_all /vendor/etc/fstab\.qcom --{arg}$")
         sections = dict(re.findall(r"(?m)^on (\S+)\n((?:[ \t]+[^\n]*\n?)*)", init))
+        post_fs_data = [line.strip() for line in sections["post-fs-data"].splitlines()]
+        self.assertEqual(init.count("mkdir /data/vendor/display "), 1)
+        self.assertIn("mkdir /data/vendor/display 0770 system graphics", post_fs_data)
         for processor in ("adsp", "cdsp"):
             trigger = f"write /sys/kernel/boot_{processor}/boot 1"
             self.assertEqual(init.count(trigger), 1)
@@ -183,4 +200,5 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(manifest.get("target-level"), "7")
         self.assertIsNone(manifest.find("kernel[@target-level]"))
         for xml in TREE.glob("overlay*/**/*.xml"):
-            self.assertEqual(ET.parse(xml).getroot().tag, "resources")
+            tag = "device" if xml == TREE / "overlay/frameworks/base/core/res/res/xml/power_profile.xml" else "resources"
+            self.assertEqual(ET.parse(xml).getroot().tag, tag, xml.name)

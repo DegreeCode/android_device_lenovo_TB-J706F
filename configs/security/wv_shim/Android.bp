@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+
+cc_library_shared {
+    name: "libcrypto_j706f_wv_shim",
+    vendor: true,
+    compile_multilib: "64",
+    srcs: ["cbs_init.c"],
+    cflags: ["-fvisibility=hidden"],
+    stl: "none",
+}

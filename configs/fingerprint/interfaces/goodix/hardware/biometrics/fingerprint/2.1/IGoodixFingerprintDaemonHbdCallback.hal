@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
+package vendor.goodix.hardware.biometrics.fingerprint@2.1;
+
+interface IGoodixFingerprintDaemonHbdCallback {
+    // Unlike the other callbacks, this transaction waits for a status reply.
+    onHbdData(int64_t deviceId, int32_t value, int32_t status,
+              vec<int32_t> samples, vec<int32_t> metadata);
+};

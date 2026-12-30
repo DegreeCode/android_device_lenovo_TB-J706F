@@ -9,7 +9,7 @@ import re
 import xml.etree.ElementTree as ET
 
 TREE = Path(__file__).resolve().parents[2]
-FSTAB_SHA = "b42590dd0104423016d9add293e50eede421ba3fec93c8ae4c1f82e99c260557"
+FSTAB_SHA = "af0a3df7f146bce0eefb70dabcf20a57d0cac15ccb90b54704d9910ae0570954"
 PROPERTY = "ro.crypto.volume.filenames_mode=aes-256-cts"
 SECURITY = {
     "android.hardware.keymaster": ("4.0", "IKeymasterDevice"),

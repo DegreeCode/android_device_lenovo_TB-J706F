@@ -74,6 +74,16 @@ the mixer readback. It never substitutes a calibration or enables the
 amplifiers. Channels 1 and 3 use the right slot and 2 and 4 the left slot
 at startup, matching the ROW default. Rotation is a separate test.
 
+Battery protection is off by default. Setting
+`persist.vendor.j706f.battery.protect=1` starts the board service. It
+samples the external BQ27541 gauge every 30 seconds while awake, stops
+charging at 60% and resumes at 40%. Between thresholds it preserves the
+switch state. An invalid gauge reading or setting the property to `0`
+requests charging again through SMB5. On disable or shutdown the service
+tries up to five times to release its vote and init issues a final restore
+request. Thermal vetoes still apply. QTI Health retains battery reporting
+and the service never suspends input.
+
 The Cherokee Bluetooth HAL uses the board UART and power
 device, with software A2DP through the Android Bluetooth audio provider.
 Keep device-specific calibration and addresses out of the vendor tree.
@@ -102,9 +112,9 @@ updates. A repeat invocation applies only pending changes.
 
 The display change makes the HWC framebuffer alignment query use the
 same GPU render and composer usage bits as Android 17 FramebufferSurface.
-The J706F configuration requests linear GPU client targets, disables
-skip-validate and composition prediction, and uses the CAF queue depth
-of three. This may increase bandwidth and power use. Explicit UBWC video
+The J706F configuration allows UBWC for eligible GPU client targets and
+enables HWC skip-validate and SurfaceFlinger composition prediction.
+It retains the CAF framebuffer queue depth of three. Explicit UBWC video
 formats still follow the mapper's format rules.
 
 Rerun the integration step even on a previously patched checkout.
@@ -200,11 +210,42 @@ The image check looks for the CAF SCSI generic implementation in both
 boot control services and checks the recovery bootdevice link rule.
 Only a hardware test can confirm a slot change.
 
+### LineageOS A/B updates
+
+Each physical A/B slot reserves 1 GiB of ext4 space on `product` and 128 MiB
+each on `system_ext` and `system`. Both slots still use the S630601 group
+limit of 6,438,256,640 bytes each. Free filesystem blocks and unused group
+capacity are separate measurements. The normal build contains no GApps.
+
+The A/B payload requests the optional ext4 system postinstall hook
+`system/bin/backuptool_postinstall.sh` for TWRP Install, ADB Sideload
+and Android Updater. The Lineage common product supplies the backup and
+restore scripts, `50-lineage.sh` and Updater. The build still includes
+`otapreopt_script` as a utility. GApps preservation requires a compatible
+`addon.d` script on the source slot and an installer that runs postinstall
+with access to the target filesystems. A successful OTA alone does not
+prove that optional step ran. The older private image with bundled Google
+apps lacks a GApps script and can lose those apps on a vanilla OTA.
+
+Root `vbmeta` uses `--flags 1` (`HASHTREE_DISABLED`) for all variants.
+This disables runtime dm-verity checks across the chain, including vendor,
+so restored files can differ from the signed filesystem contents. The
+`vbmeta_system` and leaf image headers retain `flags=0`. Both metadata
+signatures, rollback checks and the physical boot, dtbo and recovery hashes
+remain required. The TWRP v1.1.8 partition protections remain unchanged.
+
 ### Final target-files and OTA
 
-Create both reports from the same final target-files ZIP. Releasetools
-may change the AVB salt of `IMAGES/dtbo.img`. The product staging report
-can then describe `PREBUILT_IMAGES/dtbo.img` instead. The signed chain
+For every OTA check and every `user` build, `package.py` requires both
+`--boot-report` and `--partition-report` from the same final target-files
+ZIP. `partitions.py` checks and records each AVB header's `flags`, and
+`package.py` checks the reported values against device policy. Only a
+development target-files check without `--ota` can omit the pair, and only
+if the DTBO copies agree or there is just one. That limited check does
+not verify the signed chain or cross-check the AVB header flags.
+
+Releasetools may change the AVB salt of `IMAGES/dtbo.img`. The product
+staging report can then describe `PREBUILT_IMAGES/dtbo.img`. The signed chain
 and OTA must use the final image. The verifier checks both salted digests
 and compares the table, padding, properties and AVB layout. Only the
 salt, digest and their derived lengths may differ.

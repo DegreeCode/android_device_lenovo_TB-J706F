@@ -15,24 +15,29 @@ PRODUCT_PACKAGES += \
 # ROW PCM scheduling and speaker protection request. This does not
 # establish that a protection plugin initialized or permit playback.
 PRODUCT_VENDOR_PROPERTIES += \
+    ro.audio.monitorRotation=true \
     vendor.audio_hal.period_size=192 \
     vendor.audio_hal.in_period_size=144 \
     vendor.audio_hal.period_multiplier=3 \
     vendor.audio.feature.spkr_prot.enable=true
 
-# Use the platform effect libraries. No Dolby factory or SoundTrigger service.
-$(call soong_config_set_bool,frameworks_av,use_aosp_audio_effects_config,true)
-PRODUCT_PACKAGES += aosp_audio_effects.xml
+PRODUCT_VENDOR_PROPERTIES += vendor.audio.feature.display_port.enable=true
+
+# The ROW DMS service uses SQLite through libdlbdsservice.
+PRODUCT_PACKAGES += libsqlite.vendor
 
 # MultiHAL 2.1 wraps the stock 2.0 sensors.ssc sub-HAL.
 PRODUCT_PACKAGES += android.hardware.sensors@2.1-service.multihal
 
 PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.audio.low_latency.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.audio.low_latency.xml \
+    frameworks/native/data/etc/android.hardware.audio.pro.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.audio.pro.xml \
     frameworks/av/services/audiopolicy/config/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml \
     frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/bluetooth_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration_7_0.xml \
     frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml \
+    device/lenovo/J706F/configs/audio/audio_effects.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects.xml \
     device/lenovo/J706F/configs/audio/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
     device/lenovo/J706F/configs/audio/init.j706f-dsp.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.j706f-dsp.rc
 

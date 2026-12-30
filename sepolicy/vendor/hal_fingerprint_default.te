@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+type vendor_j706f_goodix_device, dev_type;
+allow hal_fingerprint_default vendor_j706f_goodix_device:chr_file rw_file_perms;
+
+# QSEECom loads GOODIXFP.MDT from the read-only firmware mount.
+allow hal_fingerprint_default tee_device:chr_file { getattr ioctl map open read write };
+allow hal_fingerprint_default firmware_file:dir { getattr open read search };
+allow hal_fingerprint_default firmware_file:file { getattr map open read };

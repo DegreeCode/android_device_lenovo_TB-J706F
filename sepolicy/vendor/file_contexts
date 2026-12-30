@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 /vendor/etc/fstab\.(qcom|default)    u:object_r:vendor_configs_file:s0
 /(vendor|system/vendor)/lib/modules/wlan\.ko    u:object_r:vendor_j706f_wlan_module:s0
+/vendor/bin/j706f-battery-protect  u:object_r:vendor_j706f_battery_protect_exec:s0
 /vendor/bin/j706f-speaker          u:object_r:vendor_j706f_speaker_exec:s0
 /vendor/bin/j706f-registry         u:object_r:vendor_j706f_registry_exec:s0
 /vendor/bin/j706f-radio-stage      u:object_r:vendor_j706f_stage_exec:s0
@@ -8,3 +9,9 @@
 /dev/j706f-registry(/.*)?         u:object_r:vendor_j706f_sensor_ram:s0
 /dev/j706f-rmt(/.*)?              u:object_r:vendor_j706f_radio_ram:s0
 /data/vendor/j706f-sensors(/.*)?  u:object_r:vendor_j706f_sensor_store:s0
+# Keep restorecon consistent with genfscon under QTI's backlight subtree.
+/sys/devices/platform/soc/ae00000\.qcom,mdss_mdp/backlight/panel0-backlight/hbm u:object_r:vendor_j706f_sysfs_control:s0
+/dev/goodix_fp                     u:object_r:vendor_j706f_goodix_device:s0
+/data/vendor/hvdcp_opti(/.*)?      u:object_r:vendor_j706f_hvdcp_data:s0
+/(vendor|system/vendor)/bin/hw/vendor\.dolby\.hardware\.dms@2\.0-service  u:object_r:hal_dms_default_exec:s0
+/data/vendor/dolby(/.*)?           u:object_r:vendor_dolby_data_file:s0

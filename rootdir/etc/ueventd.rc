@@ -8,6 +8,8 @@ firmware_directories /vendor/firmware_mnt/image/
 /dev/ttyHS0               0660    bluetooth net_bt
 /dev/qseecom              0660    system    drmrpc
 /dev/smcinvoke            0660    system    drmrpc
+/dev/qce                  0660    system    drmrpc
+/dev/goodix_fp            0660    system    system
 # The audio PD runs as media. System-owned RPC services use owner access.
 /dev/adsprpc-smd          0640    system    media
 /dev/adsprpc-smd-secure   0640    system    media
@@ -24,3 +26,9 @@ firmware_directories /vendor/firmware_mnt/image/
 /dev/kgsl-3d0             0666    system    system
 /dev/mdss_rotator         0664    system    system
 /dev/ion                  0664    system    system
+
+# ROW camera flash and torch channels.
+/sys/class/leds/led:switch_0 brightness 0660 system camera
+/sys/class/leds/led:switch_1 brightness 0660 system camera
+/sys/class/leds/led:torch_0  brightness 0660 system camera
+/sys/class/leds/led:torch_1  brightness 0660 system camera

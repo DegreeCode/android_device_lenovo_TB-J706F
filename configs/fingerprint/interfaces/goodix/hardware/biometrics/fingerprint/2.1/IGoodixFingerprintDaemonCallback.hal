@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+package vendor.goodix.hardware.biometrics.fingerprint@2.1;
+
+interface IGoodixFingerprintDaemonCallback {
+    oneway onEnrollResult(int64_t deviceId, int32_t fingerId, int32_t groupId, int32_t remaining);
+    oneway onAcquired(int64_t deviceId, int32_t acquiredInfo);
+    oneway onAuthenticated(int64_t deviceId, int32_t fingerId, int32_t groupId, vec<uint8_t> token);
+    oneway onError(int64_t deviceId, int32_t error);
+    oneway onRemoved(int64_t deviceId, int32_t fingerId, int32_t groupId);
+    oneway onTestCmd(int64_t deviceId, int32_t cmdId, vec<uint8_t> data);
+};

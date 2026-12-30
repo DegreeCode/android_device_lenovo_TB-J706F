@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+
+service vendor.fps_hal /vendor/bin/hw/android.hardware.biometrics.fingerprint@2.1-service
+    # Delay startup until /data is mounted to avoid storage races.
+    class late_start
+    user system
+    group system input uhid

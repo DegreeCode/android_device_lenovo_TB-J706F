@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+package vendor.goodix.hardware.biometrics.fingerprint@2.1;
+
+import IGoodixFingerprintDaemonExtCallback;
+
+interface IGoodixFingerprintDaemonExt {
+    initCallback(IGoodixFingerprintDaemonExtCallback callback);
+    setSafeClass(uint32_t level) generates (int32_t result);
+    navigate(uint32_t mode) generates (int32_t result);
+    stopNavigation() generates (int32_t result);
+    enableFingerprintModule(uint8_t enabled) generates (int32_t result);
+    cameraCapture() generates (int32_t result);
+    stopCameraCapture() generates (int32_t result);
+    enableFfFeature(uint8_t enabled) generates (int32_t result);
+    screenOn() generates (int32_t result);
+    screenOff() generates (int32_t result);
+    enumerate() generates (int32_t result);
+    reset_lockout() generates (int32_t result);
+    dumpCmd(uint32_t cmdId, vec<uint8_t> data) generates (int32_t result);
+    lockout() generates (int32_t result);
+    pauseEnroll() generates (int32_t result);
+    resumeEnroll() generates (int32_t result);
+};

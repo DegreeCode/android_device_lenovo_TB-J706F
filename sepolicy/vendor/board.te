@@ -59,7 +59,12 @@ vendor_internal_prop(vendor_j706f_ready_prop)
 set_prop(vendor_j706f_ready, vendor_j706f_ready_prop)
 allow vendor_j706f_ready self:qipcrtr_socket { create getattr read write };
 allow vendor_init vendor_ssr_device:chr_file setattr;
-neverallow { vendor_j706f_ready vendor_j706f_stage vendor_j706f_rmt vendor_j706f_registry vendor_j706f_speaker } dev_type:blk_file { write append };
+
+type vendor_j706f_battery_protect, domain;
+type vendor_j706f_battery_protect_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(vendor_j706f_battery_protect)
+
+neverallow { vendor_j706f_battery_protect vendor_j706f_ready vendor_j706f_stage vendor_j706f_rmt vendor_j706f_registry vendor_j706f_speaker } dev_type:blk_file { write append };
 
 # Only this board's sensor registry is writable. Never grant writes
 # to the original persist tree or to other vendor data.

@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+# Match ROW and the Power HAL default until the framework applies the setting.
+on boot
+    write /sys/devices/platform/goodix_ts.0/gesture/enable 0
+
+on property:vendor.j706f.gesture.dclick=1
+    write /sys/devices/platform/goodix_ts.0/gesture/enable 1
+
+on property:vendor.j706f.gesture.dclick=0
+    write /sys/devices/platform/goodix_ts.0/gesture/enable 0
+
+on property:vendor.j706f.hbm.enable=1
+    write /sys/class/backlight/panel0-backlight/hbm 1
+
+on property:vendor.j706f.hbm.enable=0
+    write /sys/class/backlight/panel0-backlight/hbm 0
+
+on property:vendor.j706f.pen.writemode=1
+    write /sys/devices/platform/goodix_ts.0/writemode 1
+
+on property:vendor.j706f.pen.writemode=0
+    write /sys/devices/platform/goodix_ts.0/writemode 0
+
+# Manual controls for use with the optional protection service off. ROW passes
+# enable_supply directly to input_suspend (1 suspends input).
+on property:vendor.j706f.battery.enable_charge=1
+    write /sys/class/power_supply/battery/charging_enabled 1
+
+on property:vendor.j706f.battery.enable_charge=0
+    write /sys/class/power_supply/battery/charging_enabled 0
+
+on property:vendor.j706f.battery.enable_supply=1
+    write /sys/class/power_supply/battery/input_suspend 1
+
+on property:vendor.j706f.battery.enable_supply=0
+    write /sys/class/power_supply/battery/input_suspend 0

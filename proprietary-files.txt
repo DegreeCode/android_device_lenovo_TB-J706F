@@ -38,6 +38,11 @@ vendor/lib64/libtime_genoff.so
 vendor/lib64/vendor.qti.hardware.qseecom@1.0.so
 vendor/lib64/vendor.qti.hardware.tui_comm@1.0.so
 
+# ClearKey DRM 1.3
+vendor/bin/hw/android.hardware.drm@1.3-service.clearkey
+vendor/etc/init/android.hardware.drm@1.3-service.clearkey.rc
+vendor/lib64/mediadrm/libdrmclearkeyplugin.so
+
 # Thermal policy
 vendor/bin/thermal-engine
 vendor/etc/init/init_thermal-engine.rc
@@ -75,6 +80,29 @@ vendor/lib64/libllvm-glnext.so
 # CAF loads the DRM manager at runtime on both ABIs.
 vendor/lib/libsdedrm.so
 vendor/lib64/libsdedrm.so
+
+# QDCM panel calibration, display color and postprocessing
+vendor/bin/hw/vendor.display.color@1.0-service
+vendor/bin/qdcmss
+vendor/etc/init/qdcmss.rc
+vendor/etc/init/vendor.display.color@1.0-service.rc
+vendor/etc/qdcm_calib_data_rm692e6_amoled_wqxga_cmd_mode_dsi_edo_panel.xml
+vendor/etc/qdcm_calib_data_rm69380_amoled_wqxga_cmd_mode_dsi_edo_panel.xml
+vendor/etc/qdcm_calib_data_rm69380_amoled_wqxga_video_mode_dsi_edo_panel.xml
+vendor/lib64/libdisplayqos.so
+vendor/lib64/libhdr_tm.so
+vendor/lib64/libqseed3.so
+vendor/lib64/libsdm-color.so
+vendor/lib64/libsdm-colormgr-algo.so
+vendor/lib64/libsdm-diag.so
+vendor/lib64/libsdm-disp-vndapis.so
+vendor/lib64/libsdmextension.so
+vendor/lib64/libtinyxml2_1.so
+vendor/lib64/vendor.display.color@1.0.so
+vendor/lib64/vendor.display.color@1.1.so
+vendor/lib64/vendor.display.color@1.2.so
+vendor/lib64/vendor.display.color@1.3.so
+vendor/lib64/vendor.display.postproc@1.0.so
 
 # WCN3990 board configuration
 vendor/etc/wifi/WCNSS_qcom_cfg.ini
@@ -213,6 +241,18 @@ vendor/lib64/libidl.so
 # SM6150 internal codec
 vendor/etc/audio_platform_info_intcodec.xml
 
+# Dolby DAX3 (64-bit DMS service and 32-bit audio effect)
+vendor/bin/hw/vendor.dolby.hardware.dms@2.0-service
+vendor/etc/dolby/dax-default.xml
+vendor/etc/init/vendor.dolby.hardware.dms@2.0-service.rc
+vendor/lib/libdapparamstorage.so
+vendor/lib/soundfx/libswdap.so
+vendor/lib/vendor.dolby.hardware.dms@2.0.so
+vendor/lib64/libdapparamstorage.so
+vendor/lib64/libdlbdsservice.so
+vendor/lib64/vendor.dolby.hardware.dms@2.0-impl.so
+vendor/lib64/vendor.dolby.hardware.dms@2.0.so
+
 # Cherokee Bluetooth and the companion HALs loaded by the ROW service
 vendor/bin/hw/android.hardware.bluetooth@1.0-service-qti
 vendor/etc/init/android.hardware.bluetooth@1.0-service-qti.rc
@@ -238,6 +278,7 @@ vendor/bin/tftp_server
 vendor/lib64/libqsocket.so
 
 # S630601 64-bit camera HAL, ISP and board modules
+vendor/etc/media_profiles_vendor.xml
 vendor/firmware/CAMERA_ICP.elf
 vendor/lib64/camera/com.qti.eeprom.gc5035_eeprom.so
 vendor/lib64/camera/com.qti.eeprom.kingcome_s5k4h7irkc.so
@@ -319,3 +360,90 @@ vendor/lib64/libfastcvopt.so
 vendor/lib64/libswregistrationalgo.so
 vendor/lib64/vendor.qti.hardware.vpp@1.1.so
 vendor/lib64/vendor.qti.hardware.vpp@1.2.so
+
+# CamX Bokeh, VSFB and HVX extensions
+vendor/etc/camera/VfbTuningInterface.xml
+vendor/etc/camera/nn/body_segmentation_model_still.dlc
+vendor/etc/camera/nn/body_segmentation_model_video.dlc
+vendor/etc/camera/nn/matting.dlc
+vendor/lib/rfsa/adsp/libdsp_streamer_add_constant.so
+vendor/lib/rfsa/adsp/libdsp_streamer_binning.so
+vendor/lib/rfsa/adsp/libdsp_streamer_skel.so
+vendor/lib/rfsa/adsp/libhexagon_nn_skel.so
+vendor/lib/rfsa/adsp/libhexagon_nn_skel_secondary.so
+vendor/lib64/camera/components/com.qti.hvx.addconstant.so
+vendor/lib64/camera/components/com.qti.hvx.binning.so
+vendor/lib64/camera/components/com.qti.node.dummyrtb.so
+vendor/lib64/camera/components/com.qti.node.dummysat.so
+vendor/lib64/camera/components/com.xperi.node.bokeh.so
+vendor/lib64/camera/components/com.xperi.node.vsfb.so
+vendor/lib64/libBokeh.so
+vendor/lib64/libFNVfbEngineHAL.so
+vendor/lib64/libSNPE.so
+vendor/lib64/libc++_shared.so
+vendor/lib64/libhexagon_nn_stub.so
+vendor/lib64/libvpphvx.so
+vendor/lib64/unnhal-acc-hvx.so
+
+# Standalone GNSS
+vendor/bin/hw/android.hardware.gnss@2.1-service-qti
+vendor/bin/loc_launcher
+vendor/etc/flp.conf
+vendor/etc/gnss_antenna_info.conf
+vendor/etc/gps.conf
+vendor/etc/init/android.hardware.gnss@2.1-service-qti.rc
+vendor/etc/izat.conf
+vendor/lib64/hw/android.hardware.gnss@2.1-impl-qti.so
+vendor/lib64/libbatching.so
+vendor/lib64/libgeofencing.so
+vendor/lib64/libgnss.so
+vendor/lib64/libgps.utils.so
+vendor/lib64/libloc_api_v02.so
+vendor/lib64/libloc_core.so
+vendor/lib64/libloc_socket.so
+vendor/lib64/liblocation_api.so
+
+# MSM IRQ balancing
+vendor/bin/msm_irqbalance
+vendor/etc/msm_irqbalance.conf
+
+# vendor.qti.hardware.sensorscalibrate@1.0
+vendor/bin/hw/vendor.qti.hardware.sensorscalibrate@1.0-service
+vendor/etc/init/vendor.qti.hardware.sensorscalibrate@1.0-service.rc
+vendor/lib64/hw/vendor.qti.hardware.sensorscalibrate@1.0-impl.so
+vendor/lib64/libsensorcal.so
+vendor/lib64/vendor.qti.hardware.sensorscalibrate@1.0.so
+
+# Charger-mode RTC alarm
+vendor/bin/power_off_alarm
+
+# vendor.qti.hardware.alarm@1.0
+vendor/bin/hw/vendor.qti.hardware.alarm@1.0-service
+vendor/etc/init/vendor.qti.hardware.alarm@1.0-service.rc
+vendor/lib64/hw/vendor.qti.hardware.alarm@1.0-impl.so
+vendor/lib64/vendor.qti.hardware.alarm@1.0.so
+
+# vendor.qti.hardware.qteeconnector@1.0
+vendor/bin/hw/vendor.qti.hardware.qteeconnector@1.0-service
+vendor/etc/init/vendor.qti.hardware.qteeconnector@1.0-service.rc
+vendor/lib64/hw/vendor.qti.hardware.qteeconnector@1.0-impl.so
+vendor/lib64/vendor.qti.hardware.qteeconnector@1.0.so
+
+# Goodix fingerprint (source-built vendor HIDL interface)
+vendor/bin/hw/android.hardware.biometrics.fingerprint@2.1-service
+vendor/lib64/hw/fingerprint.default.so
+vendor/lib64/libgf_ca.so
+vendor/lib64/libgf_hal.so
+vendor/lib64/libgoodixhwfingerprint.so
+
+# Widevine DRM 1.3 (arm64)
+vendor/bin/hw/android.hardware.drm@1.3-service.widevine
+vendor/lib64/libcpion.so
+vendor/lib64/libminkdescriptor.so
+vendor/lib64/libminksocket.so
+vendor/lib64/liboemcrypto.so
+vendor/lib64/libtrustedapploader.so
+vendor/lib64/libwvhidl.so
+
+# QC 3.0 charging
+vendor/bin/hvdcp_opti

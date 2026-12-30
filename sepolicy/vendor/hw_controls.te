@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+vendor_internal_prop(vendor_j706f_control_prop)
+set_prop(vendor_init, vendor_j706f_control_prop)
+
+type vendor_j706f_sysfs_control, fs_type, sysfs_type;
+allow vendor_init vendor_j706f_sysfs_control:file { open write };
+
+# Only the Goodix wake switch is shared with the Power HAL.
+type vendor_j706f_sysfs_dt2w, fs_type, sysfs_type;
+allow vendor_init vendor_j706f_sysfs_dt2w:file { open write };
+allow hal_power_default vendor_j706f_sysfs_dt2w:file rw_file_perms;
+
+# The charge vote is separate from input suspend, panel and pen controls.
+vendor_internal_prop(vendor_j706f_battery_protect_prop)
+set_prop(vendor_init, vendor_j706f_battery_protect_prop)
+type vendor_j706f_sysfs_charging, fs_type, sysfs_type;
+allow vendor_init vendor_j706f_sysfs_charging:file { open write };
+allow vendor_j706f_battery_protect sysfs_batteryinfo:dir search;
+allow vendor_j706f_battery_protect sysfs_batteryinfo:file { open read };
+allow vendor_j706f_battery_protect vendor_sysfs_battery_supply:dir search;
+allow vendor_j706f_battery_protect vendor_j706f_sysfs_charging:file { open read write };

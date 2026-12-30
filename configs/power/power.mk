@@ -20,3 +20,10 @@ PRODUCT_SOONG_NAMESPACES += \
 PRODUCT_COPY_FILES += \
     device/lenovo/J706F/configs/power/powerhint.json:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.json \
     device/lenovo/J706F/configs/power/init.j706f.power.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.j706f.power.rc
+
+PRODUCT_SYSTEM_PROPERTIES += ro.charger.enable_suspend=1
+
+PRODUCT_COPY_FILES += \
+    device/lenovo/J706F/configs/power/init.j706f.hvdcp.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.j706f.hvdcp.rc
+
+PRODUCT_VENDOR_PROPERTIES += persist.vendor.chg.max_volt_mv=11000

@@ -13,6 +13,10 @@ import tempfile
 DEVICE = Path(__file__).resolve().parent
 WLAN_INI = "vendor/etc/wifi/WCNSS_qcom_cfg.ini"
 WLAN_RESULT = "a70c12ea198b1783d42f378141160b9fb0bb2d2f70994b1cd104c1b313c8c0af"
+GPS_CONF = "vendor/etc/gps.conf"
+GPS_RESULT = "84cf7a32f6c80ebd6127e89e39edae52e8225bc9117b785706fbc5e25283e089"
+IZAT_CONF = "vendor/etc/izat.conf"
+IZAT_RESULT = "3f6fd539e585e02501f10e312f523a738d4afe6448c3a6da5d4008536c0f86de"
 SOURCE_ID = {
     "ro.product.vendor.device": "J706F",
     "ro.vendor.build.version.sdk": "30",
@@ -36,8 +40,10 @@ def read_manifest(directory):
         pins[name] = digest
     names = [s.strip() for s in (directory / "proprietary-files.txt").read_text().splitlines()
              if s.strip() and not s.lstrip().startswith("#")]
-    if len(names) != len(pins) or set(names) != pins.keys() or WLAN_INI not in pins:
+    if len(names) != len(pins) or set(names) != pins.keys():
         raise ValueError("Extraction list and ROW pins differ")
+    if not {WLAN_INI, GPS_CONF, IZAT_CONF} <= pins.keys():
+        raise ValueError("Missing required ROW configuration")
     return pins
 
 
@@ -72,13 +78,59 @@ def verify_output(tree, pins):
             if hashlib.file_digest(blob, "sha256").hexdigest() != expected:
                 raise ValueError(f"Unexpected S630601 file {name}")
 
+    from configs.peripherals.row_gnss import sanitize_gps, sanitize_izat
     from configs.wifi.row_ini import sanitize
 
-    ini = tree / WLAN_INI
-    content = sanitize(ini.read_bytes())
-    if hashlib.sha256(content).hexdigest() != WLAN_RESULT:
-        raise ValueError("Unexpected filtered ROW WLAN configuration")
-    ini.write_bytes(content)
+    # Check all filtered hashes before replacing any of the verified inputs.
+    filtered = {}
+    for name, transform, expected in (
+        (WLAN_INI, sanitize, WLAN_RESULT),
+        (GPS_CONF, sanitize_gps, GPS_RESULT),
+        (IZAT_CONF, sanitize_izat, IZAT_RESULT),
+    ):
+        if name in pins:
+            content = transform((tree / name).read_bytes())
+            if hashlib.sha256(content).hexdigest() != expected:
+                raise ValueError(f"Unexpected filtered ROW configuration {name}")
+            filtered[name] = content
+    for name, content in filtered.items():
+        (tree / name).write_bytes(content)
+
+
+def fix_binaries(tree):
+    from configs.peripherals.row_elf import (
+        fix_bokeh, fix_fingerprint_hal, fix_fnvfb, fix_goodix, fix_widevine,
+    )
+    from configs.power import hvdcp_storage
+    from configs.wifi import ram_storage
+
+    for name, transform in (
+        ("vendor/bin/rmt_storage", ram_storage.redirect),
+        ("vendor/bin/hvdcp_opti", hvdcp_storage.redirect),
+        ("vendor/lib64/hw/fingerprint.default.so", fix_fingerprint_hal),
+        ("vendor/lib64/libgoodixhwfingerprint.so", fix_goodix),
+        ("vendor/lib64/libwvhidl.so", fix_widevine),
+        ("vendor/lib64/libBokeh.so", fix_bokeh),
+        ("vendor/lib64/libFNVfbEngineHAL.so", fix_fnvfb),
+    ):
+        path = regular_file(tree, name)
+        path.write_bytes(transform(path.read_bytes()))
+
+
+def use_platform_clearkey(bp):
+    # Bnext already installs the legacy plugin for both ABIs. Keep the ROW
+    # copy for verification, but let the generated PRODUCT_PACKAGES entry
+    # select the platform module. The HIDL service is independent of it.
+    source = bp.read_text()
+    plugin = '"proprietary/vendor/lib64/mediadrm/libdrmclearkeyplugin.so"'
+    modules = re.finditer(r"^cc_prebuilt_library_shared\s*\{.*?^\}[ \t]*$", source, re.M | re.S)
+    blocks = [m for m in modules if plugin in m.group()]
+    if (len(blocks) != 1 or source.count(plugin) != 1
+            or not re.search(r'^\s*name:\s*"libdrmclearkeyplugin",', blocks[0].group(), re.M)
+            or blocks[0].group().count("proprietary/") != 1):
+        raise ValueError("Unexpected generated ClearKey plugin module")
+    block, = blocks
+    bp.write_text(source[:block.start()] + source[block.end():].removeprefix("\n"))
 
 
 def main():
@@ -103,6 +155,7 @@ def main():
         "J706F", "lenovo",
         lib_fixups=lib_fixups,
         namespace_imports=[
+            "device/lenovo/J706F",
             "hardware/qcom-caf/sm8150",
             "hardware/qcom-caf/wlan",
             "vendor/qcom/opensource/commonsys-intf/display",
@@ -130,10 +183,9 @@ def main():
         ):
             raise SystemExit("Could not copy the full ROW set")
         verify_output(Path(stage) / "proprietary", pins)
-        from configs.wifi.ram_storage import redirect
-        server = Path(stage) / "proprietary/vendor/bin/rmt_storage"
-        server.write_bytes(redirect(server.read_bytes()))
+        fix_binaries(Path(stage) / "proprietary")
         module.write_makefiles(legacy=False, extract_factory=False)
+        use_platform_clearkey(Path(stage) / "Android.bp")
         Path(stage).rename(target)
     print(f"J706F: verified {len(pins)} S630601 files, published vendor/lenovo/J706F")
 

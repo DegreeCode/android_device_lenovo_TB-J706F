@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: Apache-2.0
+package vendor.goodix.hardware.biometrics.fingerprint@2.1;
+
+import IGoodixFingerprintDaemonFidoCallback;
+
+interface IGoodixFingerprintDaemonFido {
+    initCallback(IGoodixFingerprintDaemonFidoCallback callback);
+    authenticateFido(uint32_t groupId, vec<uint8_t> aaid, vec<uint8_t> nonce)
+        generates (int32_t result);
+    stopAuthenticateFido() generates (int32_t result);
+    isIdValid(uint32_t groupId, uint32_t fingerId) generates (int32_t result);
+    getIdList(uint32_t groupId) generates (int32_t result, vec<int32_t> ids);
+    invokeFidoCommand(vec<uint8_t> command) generates (int32_t result, vec<uint8_t> response);
+};

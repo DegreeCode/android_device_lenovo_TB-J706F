@@ -31,7 +31,15 @@ AB_OTA_PARTITIONS := \
     product \
     vendor
 
+# Declare the Lineage addon.d hook in the payload for recovery and Updater.
+AB_OTA_POSTINSTALL_CONFIG += \
+    RUN_POSTINSTALL_system=true \
+    POSTINSTALL_PATH_system=system/bin/backuptool_postinstall.sh \
+    FILESYSTEM_TYPE_system=ext4 \
+    POSTINSTALL_OPTIONAL_system=true
+
 PRODUCT_PACKAGES += \
+    otapreopt_script \
     update_engine \
     update_engine_sideload \
     update_verifier \
@@ -49,6 +57,8 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/fstab.qcom:$(TARGET_COPY_OUT_RAMDISK)/fstab.qcom \
     $(LOCAL_PATH)/rootdir/etc/fstab.qcom:$(TARGET_COPY_OUT_RAMDISK)/fstab.default \
     $(LOCAL_PATH)/configs/input/goodix_ts_pen.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/goodix_ts_pen.idc \
+    $(LOCAL_PATH)/configs/input/Vendor_17ef_Product_610b.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/Vendor_17ef_Product_610b.kl \
+    $(LOCAL_PATH)/configs/input/Vendor_04f3_Product_3164.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_04f3_Product_3164.idc \
     frameworks/native/data/etc/android.hardware.wifi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.xml \
     $(LOCAL_PATH)/configs/permissions/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml
 
@@ -71,16 +81,24 @@ PRODUCT_PACKAGES += \
     hwcomposer.qcom
 PRODUCT_VENDOR_PROPERTIES += ro.hardware.egl=adreno ro.hardware.vulkan=adreno
 
-# Keep the Adreno and HWC client target linear while bringing up the ROW panel.
-# The CAF alignment query is paired with this setting in the local manifest display patch.
 PRODUCT_VENDOR_PROPERTIES += \
-    vendor.gralloc.disable_ubwc=1 \
-    vendor.display.disable_skip_validate=1
+    persist.vendor.sensors.enable.mag_filter=true \
+    camera.disable_zsl_mode=1
+
+# Allow compressed client targets and HWC skip-validate.
+PRODUCT_VENDOR_PROPERTIES += \
+    vendor.gralloc.disable_ubwc=0 \
+    vendor.display.disable_skip_validate=0
 
 # Follow the SM8150 CAF framebuffer queue depth and composition policy.
 PRODUCT_SYSTEM_PROPERTIES += \
+    ro.surface_flinger.has_wide_color_display=true \
+    ro.surface_flinger.has_HDR_display=true \
+    ro.surface_flinger.use_color_management=true \
+    ro.surface_flinger.wcg_composition_dataspace=143261696 \
+    ro.surface_flinger.protected_contents=true \
     ro.surface_flinger.max_frame_buffer_acquired_buffers=3 \
-    debug.sf.predict_hwc_composition_strategy=0
+    debug.sf.predict_hwc_composition_strategy=1
 
 $(call inherit-product, hardware/qcom-caf/common/common.mk)
 # Select the SG path used by the ROW recovery. Retain CAF's AIDL HAL and
@@ -93,6 +111,6 @@ $(call inherit-product, device/lenovo/J706F/configs/security/security.mk)
 $(call inherit-product, device/lenovo/J706F/configs/power/power.mk)
 $(call inherit-product, device/lenovo/J706F/configs/wifi/wifi.mk)
 $(call inherit-product, device/lenovo/J706F/configs/audio/audio.mk)
-PRODUCT_PACKAGES += j706f-speaker j706f-registry j706f-radio-stage j706f-radio-ready
+PRODUCT_PACKAGES += j706f-speaker j706f-registry j706f-radio-stage j706f-radio-ready j706f-battery-protect
 $(call inherit-product, device/lenovo/J706F/configs/peripherals/peripherals.mk)
 $(call inherit-product, vendor/lenovo/J706F/J706F-vendor.mk)

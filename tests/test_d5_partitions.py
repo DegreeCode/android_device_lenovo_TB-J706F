@@ -50,6 +50,17 @@ class PartitionTest(unittest.TestCase):
             self.assertEqual(run.call_args.args[0], ["lpdump", "--json", Path("packed.lp")])
             return result
 
+    def test_header_flags_only_disable_hashtrees_at_root(self):
+        for name in (*part.META, *part.PHYSICAL, *part.LOGICAL):
+            expected = 1 if name == "vbmeta" else 0
+            self.assertEqual(part.header_flags(name), expected)
+            image = SimpleNamespace(image_size=part.PHYSICAL.get(name, 4096))
+            av = SimpleNamespace(lookup_algorithm_by_type=lambda _: (part.META.get(name, "NONE"),))
+            for flags in {0, 1, 2, 3} - {expected}:
+                header = SimpleNamespace(algorithm_type=0, flags=flags)
+                with self.subTest(name=name, flags=flags), self.assertRaisesRegex(part.Invalid, "flags"):
+                    part.inspect_image(av, Path(name + ".img"), image, {}, parsed=(None, header, [], b""))
+
     def test_full_audit_rejects_non_row_index(self):
         args = SimpleNamespace(avbtool=None, boot_only=False, release_spl=None, root_key_sha256="a" * 64,
                                system_key_sha256="b" * 64)
@@ -158,6 +169,19 @@ class PartitionTest(unittest.TestCase):
         desc = SimpleNamespace(image_size=4095, hash_algorithm="sha256", digest=bytes(32))
         part.check_capacity("dtbo", capacity)
         part.check_footer("dtbo", capacity, footer, 896, desc)
+        # A valid leaf must expose its header flags to the package verifier.
+        desc.partition_name, desc.flags, desc.encode = "dtbo", 0, lambda: b"descriptor"
+        header = SimpleNamespace(SIZE=256, authentication_data_block_size=0, auxiliary_data_block_size=640,
+                                 algorithm_type=0, public_key_size=0, rollback_index=0,
+                                 rollback_index_location=0, flags=0)
+        av = SimpleNamespace(lookup_algorithm_by_type=lambda _: ("NONE",), AvbHashDescriptor=SimpleNamespace,
+                             AvbPropertyDescriptor=str, AvbKernelCmdlineDescriptor=bytes)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "dtbo.img"
+            path.write_bytes(b"synthetic")
+            image = SimpleNamespace(image_size=capacity, name=str(path))
+            result = part.inspect_image(av, path, image, {}, parsed=(footer, header, [desc], bytes(896)))
+            self.assertEqual(result["flags"], 0)
         for size in (capacity + 4096, capacity - 4096, capacity + 1):
             with self.assertRaises(part.Invalid):
                 part.check_capacity("dtbo", size)

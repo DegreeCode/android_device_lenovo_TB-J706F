@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+package vendor.goodix.hardware.biometrics.fingerprint@2.1;
+
+import IGoodixFingerprintDaemonCallback;
+
+interface IGoodixFingerprintDaemon {
+    initCallback(IGoodixFingerprintDaemonCallback callback);
+    testCmd(uint32_t cmdId, vec<uint8_t> data) generates (int32_t result);
+};

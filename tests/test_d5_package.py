@@ -8,6 +8,7 @@ import json
 import shutil
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace as Record
 import unittest
@@ -34,6 +35,7 @@ def archive(path, members):
 def synthetic_target():
     data = {
         "META/ab_partitions.txt": "\n".join(sorted(pkg.CAPACITY)) + "\n",
+        "META/postinstall_config.txt": properties(pkg.POSTINSTALL),
         "META/kernel_version.txt": "4.14.357",
         "META/kernel_configs.txt": "CONFIG_ARM64=y",
         "META/misc_info.txt": properties({
@@ -48,6 +50,7 @@ def synthetic_target():
             "ro.build.version.incremental": "test", "ro.build.version.security_patch": "2026-01-01",
         }),
     }
+    data.update({path: b"fixture" for path in pkg.UPDATER_FILES})
     for part in ("product", "vendor"):
         data[f"{part.upper()}/etc/build.prop"] = properties({
             f"ro.product.{part}.device": "J706F", f"ro.product.{part}.model": "Lenovo TB-J706F",
@@ -57,10 +60,10 @@ def synthetic_target():
     data["VENDOR/bin/hw/android.hardware.health-service.qti"] = b"service"
     data["VENDOR/etc/init/android.hardware.health-service.qti.rc"] = b"init"
     data["VENDOR/etc/vintf/manifest/android.hardware.health-service.qti.xml"] = b"<manifest/>"
-    data["VENDOR/etc/build.prop"] += ("vendor.gralloc.disable_ubwc=1\n"
-                                      "vendor.display.disable_skip_validate=1\n")
+    data["VENDOR/etc/build.prop"] += ("vendor.gralloc.disable_ubwc=0\n"
+                                      "vendor.display.disable_skip_validate=0\n")
     data["SYSTEM/build.prop"] += ("ro.surface_flinger.max_frame_buffer_acquired_buffers=3\n"
-                                  "debug.sf.predict_hwc_composition_strategy=0\n")
+                                  "debug.sf.predict_hwc_composition_strategy=1\n")
     for p in pkg.CAPACITY:
         data[f"IMAGES/{p}.img"] = p.encode().ljust(4096, b"\0")
     return data
@@ -74,6 +77,9 @@ def synthetic_manifest(images):
     for name, info in images.items():
         manifest.partitions.append(Record(
             partition_name=name, operations=[1], HasField=lambda _: False,
+            run_postinstall=name == "system", postinstall_optional=name == "system",
+            postinstall_path="system/bin/backuptool_postinstall.sh" if name == "system" else "",
+            filesystem_type="ext4" if name == "system" else "",
             new_partition_info=Record(size=info["bytes"], hash=bytes.fromhex(info["sha256"]))))
     return manifest
 
@@ -97,6 +103,36 @@ class PackageTest(unittest.TestCase):
         text = (TREE / "device.mk").read_text().replace(chr(92) + "\n", " ")
         partitions = text.split("AB_OTA_PARTITIONS :=", 1)[1].splitlines()[0].split()
         self.assertCountEqual(partitions, pkg.CAPACITY)
+        config = text.split("AB_OTA_POSTINSTALL_CONFIG +=", 1)[1].splitlines()[0].split()
+        self.assertCountEqual(config, [f"{k}={v}" for k, v in pkg.POSTINSTALL.items()])
+        self.assertIn("otapreopt_script", text.split("PRODUCT_PACKAGES +=", 1)[1].splitlines()[0].split())
+
+    def test_lineage_ota_dependencies(self):
+        for path in ("META/postinstall_config.txt", *pkg.UPDATER_FILES):
+            with self.subTest(missing=path):
+                original = self.data.pop(path)
+                with self.assertRaises(pkg.InvalidPackage):
+                    self.inspect()
+                self.data[path] = original
+        self.data["META/postinstall_config.txt"] += "RUN_POSTINSTALL_vendor=true\n"
+        with self.assertRaises(pkg.InvalidPackage):
+            self.inspect()
+
+    def test_postinstall_in_payload(self):
+        images = self.inspect()
+        for name, field, value in (
+                ("system", "run_postinstall", False),
+                ("system", "postinstall_optional", False),
+                ("system", "postinstall_path", "system/bin/otapreopt_script"),
+                ("system", "filesystem_type", "erofs"),
+                ("product", "postinstall_path", "bin/postinst"),
+                ("vendor", "run_postinstall", True)):
+            with self.subTest(name=name, field=field):
+                manifest = synthetic_manifest(images)
+                part = next(p for p in manifest.partitions if p.partition_name == name)
+                setattr(part, field, value)
+                with self.assertRaises(pkg.InvalidPackage):
+                    pkg.verify_manifest(manifest, images)
 
     def test_runtime_dependencies(self):
         pins = pkg.runtime_pins()
@@ -169,11 +205,13 @@ class PackageTest(unittest.TestCase):
         for partition, props in pkg.DISPLAY_PROPERTIES.items():
             path = "SYSTEM/build.prop" if partition == "SYSTEM" else "VENDOR/etc/build.prop"
             for key, value in props.items():
-                with self.subTest(key=key):
-                    with patch.dict(self.data, {path: self.data[path].replace(f"{key}={value}", "")}):
+                stale = {"0": "1", "1": "0", "3": "2"}[value]
+                for replacement in ("", f"{key}={stale}"):
+                    with self.subTest(key=key, replacement=replacement), patch.dict(
+                            self.data, {path: self.data[path].replace(f"{key}={value}", replacement)}):
                         with self.assertRaisesRegex(pkg.InvalidPackage, "display properties"):
                             self.inspect()
-        self.data["PRODUCT/etc/build.prop"] += "vendor.gralloc.disable_ubwc=0\n"
+        self.data["PRODUCT/etc/build.prop"] += "vendor.gralloc.disable_ubwc=1\n"
         with self.assertRaisesRegex(pkg.InvalidPackage, "PRODUCT display properties"):
             self.inspect()
 
@@ -296,6 +334,15 @@ class PackageTest(unittest.TestCase):
         with self.assertRaisesRegex(pkg.InvalidPackage, "expanded"):
             self.inspect()
 
+    def test_ota_requires_both_reports_before_inspecting_inputs(self):
+        command = [sys.executable, "-IB", pkg.__file__, "--target-files", "target.zip",
+                   "--ota", "ota.zip", "--certificate", "ota.x509.pem"]
+        for extra in ([], ["--boot-report", "boot.json"], ["--partition-report", "avb.json"]):
+            with self.subTest(extra=extra):
+                result = subprocess.run(command + extra, cwd=self.folder, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("--boot-report and --partition-report", result.stderr)
+
     def test_crosscheck_full_reports(self):
         images = self.inspect()
         tool = self.folder / "avbtool.py"
@@ -312,8 +359,10 @@ class PackageTest(unittest.TestCase):
         lp = {"expanded_bytes": 12884901888, "metadata_copies": 6, "group_budget_bytes": pkg.GROUP_SIZE,
               "per_slot_image_bytes": sum(images[name]["bytes"] for name in pkg.LOGICAL)}
         report = {"scope": "avb-and-super", "target_files_sha256": "target", "lp": lp,
-                  "verified_chain": True, "images": {name: dict(image, expanded_bytes=image["bytes"],
-                  expanded_sha256=image["sha256"]) for name, image in images.items()}}
+                  "verified_chain": True, "images": {
+                      name: dict(image, expanded_bytes=image["bytes"], expanded_sha256=image["sha256"],
+                                 flags=1 if name == "vbmeta" else 0)
+                      for name, image in images.items()}}
         report["avbtool_sha256"] = pkg.sha256(tool)
         report["images"]["vbmeta"]["rollback_index"] = 0
         report["images"]["vbmeta_system"]["rollback_index"] = 1691193600
@@ -322,6 +371,12 @@ class PackageTest(unittest.TestCase):
                          {"boot", "partitions"})
         with self.assertRaisesRegex(pkg.InvalidPackage, "final target-files"):
             pkg.crosscheck_reports(images, boot_file, partition_file, system, "other", tool)
+        for name, entry in report["images"].items():
+            for bad in (1 - entry["flags"], 2, None, True):
+                with self.subTest(name=name, flags=bad), patch.dict(entry, flags=bad):
+                    partition_file.write_text(json.dumps(report))
+                    with self.assertRaisesRegex(pkg.InvalidPackage, "AVB header flags"):
+                        pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
         for obj, field, bad in ((boot, "kernel_release", "other"),
                                 (boot["boot_control"], "sg_markers_verified", False),
                                 (lp, "metadata_copies", 1), (lp, "per_slot_image_bytes", 0)):
@@ -392,6 +447,13 @@ class PackageTest(unittest.TestCase):
         pre.device.append("other")
         with self.assertRaises(pkg.InvalidPackage):
             pkg.ota_metadata(legacy, proto, system)
+
+    def test_reject_retired_reconstruction_entries(self):
+        for name in ("J706F/plan.json", "J706F/gaps"):
+            with self.subTest(name=name):
+                archive(self.target, {name: b"unexpected"})
+                with self.assertRaisesRegex(pkg.InvalidPackage, "extra installer"):
+                    pkg.verify_ota(self.target, None, None, None, {}, {})
 
     def test_payload_digest_and_signature_extent(self):
         metadata = pkg.HEADER.pack(b"CrAU", 2, 3, 1) + b"abc"

@@ -21,3 +21,30 @@ on early-boot
 on post-fs-data
     mkdir /data/vendor/camera 0770 camera camera
     mkdir /data/vendor/bluetooth 0770 bluetooth bluetooth
+    mkdir /data/vendor/display 0770 system graphics
+
+# ROW selects the normal SM6150 IRQ policy after core services start.
+service vendor.msm_irqbalance /vendor/bin/msm_irqbalance -f /vendor/etc/msm_irqbalance.conf
+    class core
+    user root
+    group root
+    disabled
+
+on boot
+    start vendor.msm_irqbalance
+
+# ROW waits for the RTC alarm in charger mode. Android stops the charger
+# class before entering late-init, so the timer cannot follow a normal boot.
+service vendor.power_off_alarm /vendor/bin/power_off_alarm
+    class charger
+    user root
+    group system
+    capabilities WAKE_ALARM
+    disabled
+    oneshot
+
+on charger
+    start vendor.power_off_alarm
+
+on property:sys.shutdown.requested=*
+    stop vendor.power_off_alarm
