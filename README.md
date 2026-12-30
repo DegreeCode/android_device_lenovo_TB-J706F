@@ -187,7 +187,17 @@ the key format or CE/DE compatibility on an existing tablet.
 
 ## Offline checks
 
-From the same Android root, generate a separate reference configuration
+From a standalone device checkout, run `python3 -B -m unittest discover -v -s tests`.
+The XML source check uses `ANDROID_BUILD_TOP` or infers the Android root
+from a checkout at `device/lenovo/J706F`. Without either, it reports a
+skip. Local copy rules are always tested.
+
+To compare two fresh vendor extractions, run
+`python3 -B tests/replay_vendor.py "$ROW_DUMP"`. The script uses
+`tools/extract-utils` under the same Android root. Pass `--tools DIR`
+to select a separate extract-utils checkout.
+
+From the Android build root, generate a separate reference configuration
 from the pinned kernel. The comparison permits only the XZ dependency
 changes. Use a new directory for each report.
 

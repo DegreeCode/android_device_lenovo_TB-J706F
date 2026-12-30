@@ -14,6 +14,15 @@ import tempfile
 DEVICE = Path(__file__).resolve().parents[1]
 
 
+def android_root():
+    top = os.environ.get("ANDROID_BUILD_TOP")
+    if top:
+        return Path(top).resolve()
+    if DEVICE.parts[-3:] == ("device", "lenovo", "J706F"):
+        return DEVICE.parents[2]
+    return None
+
+
 def inventory(directory):
     records = {}
     for path in sorted(directory.rglob("*")):
@@ -45,9 +54,16 @@ def generate(root, tools, dump):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dump", type=Path, help="local ROW dump root containing vendor/")
-    parser.add_argument("--tools", type=Path, default=DEVICE.parents[2] / "tools/extract-utils")
+    parser.add_argument("--tools", type=Path,
+                        help="LineageOS extract-utils directory (default: tools/extract-utils under the Android root)")
     args = parser.parse_args()
-    dump, tools = args.dump.resolve(strict=True), args.tools.resolve(strict=True)
+    tools = args.tools
+    if tools is None:
+        root = android_root()
+        if root is None:
+            parser.error("Pass --tools or set ANDROID_BUILD_TOP (standalone checkout)")
+        tools = root / "tools/extract-utils"
+    dump, tools = args.dump.resolve(), tools.resolve()
     if not (tools / "extract_utils/module.py").is_file():
         parser.error("Point --tools to LineageOS tools/extract-utils")
     if not (dump / "vendor/build.prop").is_file():

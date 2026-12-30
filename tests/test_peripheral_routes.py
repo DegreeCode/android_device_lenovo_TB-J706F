@@ -8,6 +8,11 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
+if __package__:
+    from .replay_vendor import android_root
+else:
+    from replay_vendor import android_root
+
 ROOT = Path(__file__).resolve().parents[1]
 PERIPHERALS = ROOT / "configs/peripherals"
 PINS = {line.split()[1] for line in (ROOT / "row-files.sha256").read_text().splitlines()}
@@ -56,12 +61,13 @@ class PeripheralRoutes(unittest.TestCase):
                 self.assertEqual([c for c in copies if c.endswith(":" + dest)],
                                  [f"frameworks/native/data/etc/{name}:{dest}"])
 
-        # Validate the source side as well when installed at device/lenovo/J706F.
-        top = ROOT.parents[2]
-        if (top / "frameworks/native/data/etc").is_dir():
-            for path in [ROOT / "device.mk", *ROOT.glob("configs/*/*.mk")]:
-                for src in re.findall(r"(frameworks/native/data/etc/[^:\s]+\.xml):", path.read_text()):
-                    self.assertTrue((top / src).is_file(), src)
+    def test_android_feature_xml_sources(self):
+        root = android_root()
+        if root is None:
+            self.skipTest("Set ANDROID_BUILD_TOP or install at device/lenovo/J706F")
+        for path in [ROOT / "device.mk", *ROOT.glob("configs/*/*.mk")]:
+            for src in re.findall(r"(frameworks/native/data/etc/[^:\s]+\.xml):", path.read_text()):
+                self.assertTrue((root / src).is_file(), src)
 
     def test_ffs_mounts_match_instances(self):
         rows = commands(PERIPHERALS / "init.j706f.usb.rc")
