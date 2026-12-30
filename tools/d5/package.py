@@ -180,6 +180,57 @@ def check_display_properties(archive, names):
         require(found == DISPLAY_PROPERTIES.get(partition, {}), f"Wrong {partition} display properties")
 
 
+LINEAGE_HEALTH_SOONG = (
+    "$(call soong_config_set,lineage_health,charging_control_charging_path,/sys/class/power_supply/battery/charging_enabled)",
+    "$(call soong_config_set,lineage_health,charging_control_charging_enabled,1)",
+    "$(call soong_config_set,lineage_health,charging_control_charging_disabled,0)",
+    "$(call soong_config_set_bool,lineage_health,charging_control_supports_bypass,true)",
+    "$(call soong_config_set_bool,lineage_health,charging_control_supports_toggle,true)",
+    "$(call soong_config_set_bool,lineage_health,charging_control_supports_deadline,false)",
+    "$(call soong_config_set_bool,lineage_health,charging_control_supports_limit,false)",
+    "$(call soong_config_set,lineage_health,fast_charge_node,/sys/class/power_supply/battery/fast_charge_mode)",
+    "$(call soong_config_set,lineage_health,fast_charge_value_none,0)",
+    "$(call soong_config_set,lineage_health,fast_charge_value_fast_charge,1)",
+    "$(call soong_config_set,lineage_health,fast_charge_value_super_fast_charge,2)",
+)
+LINEAGE_HEALTH_RC = tuple(
+    f"{command} {target} {path}"
+    for path in ("/sys/class/power_supply/battery/charging_enabled",
+                 "/sys/class/power_supply/battery/fast_charge_mode")
+    for target, command in (("system system", "chown"), ("0664", "chmod")))
+LINEAGE_HEALTH_SEPOLICY = (
+    "allow hal_lineage_health_default vendor_sysfs_battery_supply:dir search;",
+    "allow hal_lineage_health_default vendor_j706f_sysfs_charging:file rw_file_perms;",
+)
+FAST_CHARGE_GENFS = (
+    "genfscon sysfs /devices/platform/soc/c440000.qcom,spmi/spmi-0/spmi0-00/"
+    "c440000.qcom,spmi:qcom,pm6150@0:qcom,qpnp-smb5/power_supply/battery/"
+    "fast_charge_mode u:object_r:vendor_j706f_sysfs_charging:s0"
+)
+
+
+def check_lineage_health_config(tree=None):
+    tree = Path(__file__).resolve().parents[2] if tree is None else tree
+    power = tree / "configs/power"
+    makefile = (power / "power.mk").read_text()
+    require("vendor.lineage.health-service.default" in makefile.split(),
+            "Missing Lineage charging control package")
+    lines = {line.strip() for line in makefile.splitlines()}
+    for call in LINEAGE_HEALTH_SOONG:
+        require(call in lines, "Missing Lineage Health charging control Soong config")
+    rc = {line.strip() for line in (power / "init.j706f.power.rc").read_text().splitlines()}
+    for command in LINEAGE_HEALTH_RC:
+        require(command in rc, "Missing Lineage Health charging control permissions")
+    policy = tree / "sepolicy/vendor"
+    lines = {line.strip() for line in (policy / "genfs_contexts").read_text().splitlines()}
+    require(FAST_CHARGE_GENFS in lines, "Missing Lineage Health fast charge label")
+    rules = {line.strip() for path in policy.glob("*.te") for line in path.read_text().splitlines()}
+    for rule in LINEAGE_HEALTH_SEPOLICY:
+        require(rule in rules, "Missing Lineage Health sepolicy rule")
+    return {"soong_configs": len(LINEAGE_HEALTH_SOONG), "rc_commands": len(LINEAGE_HEALTH_RC),
+            "sepolicy_rules": len(LINEAGE_HEALTH_SEPOLICY)}
+
+
 def target_metadata(archive, names):
     exact(small(archive, "META/ab_partitions.txt").decode().splitlines(),
           CAPACITY, "Unexpected target-files A/B partition list")
@@ -214,13 +265,14 @@ def target_metadata(archive, names):
             fields["ro.vendor.build.security_patch"] = "2023-08-05"
             fields.update({"dalvik.vm.heapgrowthlimit": "256m", "dalvik.vm.heapsize": "512m"})
         require(build_props(part.upper(), fields) == fields, "Wrong device, model, ROW vendor SPL or ART heap")
-    # A stale optional HAL can survive an incremental build. With no supported
-    # provider it crashes HealthInterfaceService at PHASE_BOOT_COMPLETED.
+    # Lineage Health adds IChargingControl limit/bypass and IFastCharge on the
+    # PM6150 SMB5 nodes; both it and QTI Health must be in the package.
     for path, suffix in (("bin/hw", ""), ("etc/init", ".rc"), ("etc/vintf/manifest", ".xml")):
         require(f"VENDOR/{path}/android.hardware.health-service.qti{suffix}" in names,
                 "Missing QTI Health service")
-        require(f"VENDOR/{path}/vendor.lineage.health-service.default{suffix}" not in names,
-                "Unexpected Lineage charging control service")
+        require(f"VENDOR/{path}/vendor.lineage.health-service.default{suffix}" in names,
+                "Missing Lineage charging control service")
+    check_lineage_health_config()
     keys = {"ro.build.type", "ro.build.version.sdk", "ro.build.version.incremental",
             "ro.build.version.security_patch", "ro.build.date.utc"}
     system = build_props("SYSTEM", keys)

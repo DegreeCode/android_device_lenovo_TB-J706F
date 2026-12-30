@@ -151,7 +151,7 @@ class BoardRuntime(unittest.TestCase):
                     (POWER / 'init.j706f.power.rc').read_text().splitlines()]
         writes = {}
         for row in filter(None, commands):
-            self.assertIn(row[0], ('on', 'write', 'setprop', 'swapon_all'))
+            self.assertIn(row[0], ('on', 'write', 'setprop', 'swapon_all', 'chown', 'chmod'))
             if row[0] == 'write':
                 _, path, value = row
                 self.assertFalse(path.startswith('/dev/block/'))

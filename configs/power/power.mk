@@ -1,13 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
 
-# QTI Health owns battery reporting and charger mode. Keep the optional
-# Lineage Health HAL absent until a charging control provider is validated.
-# A declared IChargingControl with no modes crashes phase 1000 on Lineage 24.
+# QTI Health owns battery reporting and charger mode. Lineage Health adds
+# IChargingControl limit/bypass and IFastCharge on the PM6150 SMB5 nodes.
 $(call inherit-product, vendor/qcom/opensource/healthd-ext/health-vendor-product.mk)
+
+$(call soong_config_set,lineage_health,charging_control_charging_path,/sys/class/power_supply/battery/charging_enabled)
+$(call soong_config_set,lineage_health,charging_control_charging_enabled,1)
+$(call soong_config_set,lineage_health,charging_control_charging_disabled,0)
+$(call soong_config_set_bool,lineage_health,charging_control_supports_bypass,true)
+$(call soong_config_set_bool,lineage_health,charging_control_supports_toggle,true)
+$(call soong_config_set_bool,lineage_health,charging_control_supports_deadline,false)
+$(call soong_config_set_bool,lineage_health,charging_control_supports_limit,false)
+$(call soong_config_set,lineage_health,fast_charge_node,/sys/class/power_supply/battery/fast_charge_mode)
+$(call soong_config_set,lineage_health,fast_charge_value_none,0)
+$(call soong_config_set,lineage_health,fast_charge_value_fast_charge,1)
+$(call soong_config_set,lineage_health,fast_charge_value_super_fast_charge,2)
 
 # Each service installs its own init rc and AIDL VINTF fragment. The CAF board
 # configuration selects the legacy UM thermal HAL and its sysfs backend.
 PRODUCT_PACKAGES += \
+    vendor.lineage.health-service.default \
     android.hardware.power-service.lineage-libperfmgr \
     android.hardware.thermal-service.qti
 

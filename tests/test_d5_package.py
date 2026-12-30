@@ -60,6 +60,9 @@ def synthetic_target():
     data["VENDOR/bin/hw/android.hardware.health-service.qti"] = b"service"
     data["VENDOR/etc/init/android.hardware.health-service.qti.rc"] = b"init"
     data["VENDOR/etc/vintf/manifest/android.hardware.health-service.qti.xml"] = b"<manifest/>"
+    data["VENDOR/bin/hw/vendor.lineage.health-service.default"] = b"service"
+    data["VENDOR/etc/init/vendor.lineage.health-service.default.rc"] = b"init"
+    data["VENDOR/etc/vintf/manifest/vendor.lineage.health-service.default.xml"] = b"<manifest/>"
     data["VENDOR/etc/build.prop"] += ("vendor.gralloc.disable_ubwc=0\n"
                                       "vendor.display.disable_skip_validate=0\n")
     data["SYSTEM/build.prop"] += ("ro.surface_flinger.max_frame_buffer_acquired_buffers=3\n"
@@ -189,10 +192,6 @@ class PackageTest(unittest.TestCase):
                 pkg.boot_control_pins(z)
 
     def test_boot_completion_dependencies(self):
-        fragment = "VENDOR/etc/vintf/manifest/vendor.lineage.health-service.default.xml"
-        with patch.dict(self.data, {fragment: b"<manifest/>"}):
-            with self.assertRaisesRegex(pkg.InvalidPackage, "Lineage charging control"):
-                self.inspect()
         path = "VENDOR/etc/build.prop"
         with patch.dict(self.data, {path: self.data[path].replace("512m", "16m")}):
             with self.assertRaisesRegex(pkg.InvalidPackage, "ART heap"):
@@ -200,6 +199,19 @@ class PackageTest(unittest.TestCase):
         del self.data["VENDOR/bin/hw/android.hardware.health-service.qti"]
         with self.assertRaisesRegex(pkg.InvalidPackage, "Missing QTI Health"):
             self.inspect()
+
+    def test_lineage_health_contract(self):
+        self.assertEqual(pkg.check_lineage_health_config(TREE),
+                         {"soong_configs": 11, "rc_commands": 4, "sepolicy_rules": 2})
+        for path in (
+                "VENDOR/bin/hw/vendor.lineage.health-service.default",
+                "VENDOR/etc/init/vendor.lineage.health-service.default.rc",
+                "VENDOR/etc/vintf/manifest/vendor.lineage.health-service.default.xml"):
+            with self.subTest(missing=path):
+                original = self.data.pop(path)
+                with self.assertRaisesRegex(pkg.InvalidPackage, "Missing Lineage charging control"):
+                    self.inspect()
+                self.data[path] = original
 
     def test_display_properties(self):
         for partition, props in pkg.DISPLAY_PROPERTIES.items():

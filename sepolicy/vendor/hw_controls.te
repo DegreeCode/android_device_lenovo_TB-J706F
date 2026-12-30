@@ -19,3 +19,7 @@ allow vendor_j706f_battery_protect sysfs_batteryinfo:dir search;
 allow vendor_j706f_battery_protect sysfs_batteryinfo:file { open read };
 allow vendor_j706f_battery_protect vendor_sysfs_battery_supply:dir search;
 allow vendor_j706f_battery_protect vendor_j706f_sysfs_charging:file { open read write };
+
+# Lineage Health controls the battery charging enable and fast charge nodes.
+allow hal_lineage_health_default vendor_sysfs_battery_supply:dir search;
+allow hal_lineage_health_default vendor_j706f_sysfs_charging:file rw_file_perms;

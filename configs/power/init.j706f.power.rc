@@ -17,6 +17,11 @@ on property:init.svc.vendor.power-hal-aidl=running
 
 # Apply one-time settings independently of Power HAL restarts.
 on boot
+    chown system system /sys/class/power_supply/battery/charging_enabled
+    chmod 0664 /sys/class/power_supply/battery/charging_enabled
+    chown system system /sys/class/power_supply/battery/fast_charge_mode
+    chmod 0664 /sys/class/power_supply/battery/fast_charge_mode
+
     write /sys/devices/system/cpu/cpu0/core_ctl/not_preferred "0 0 0 0 1 1"
     write /sys/devices/system/cpu/cpu0/core_ctl/min_cpus 4
     write /sys/devices/system/cpu/cpu0/core_ctl/busy_up_thres 60

@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 
-RELEASE = "4.14.357-revanta.2026.12.27"
+RELEASE = "4.14.357-revanta.2026.12.28"
 COMPILER = "clang-r416183b"
 VERSION = "12.0.5"
 OPTIMIZATION = "-O2"

@@ -626,7 +626,8 @@ class PeripheralRoutes(unittest.TestCase):
                                if key not in ("gesture.dclick", "battery.enable_charge")])
         charge = "u:object_r:vendor_j706f_sysfs_charging:s0"
         self.assertEqual([r for r in commands(policy / "genfs_contexts") if charge in r],
-                         [["genfscon", "sysfs", battery + "charging_enabled", charge]])
+                         [["genfscon", "sysfs", battery + "charging_enabled", charge],
+                          ["genfscon", "sysfs", battery + "fast_charge_mode", charge]])
         pattern, = [r[0] for r in commands(policy / "file_contexts") if label in r]
         self.assertIsNotNone(re.fullmatch(pattern, "/sys" + panel))
         self.assertIsNone(re.fullmatch(pattern, "/sys" + panel.replace("/hbm", "/brightness")))
@@ -635,10 +636,31 @@ class PeripheralRoutes(unittest.TestCase):
         self.assertIn("set_prop(vendor_init, vendor_j706f_control_prop)", rules)
         self.assertIn("type vendor_j706f_sysfs_control, fs_type, sysfs_type;", rules)
         self.assertIn("allow vendor_init vendor_j706f_sysfs_control:file { open write };", rules)
-        power = commands(ROOT / "configs/power/power.mk")
-        self.assertNotIn("vendor.lineage.health-service.default", [v for r in power for v in r])
-        for xml in ROOT.glob("configs/*/*.xml"):
-            self.assertNotIn("IChargingControl", xml.read_text())
+        power_mk = ROOT / "configs/power/power.mk"
+        self.assertIn("vendor.lineage.health-service.default",
+                      make_values(power_mk, "PRODUCT_PACKAGES"))
+        lines = {line.strip() for line in power_mk.read_text().splitlines()}
+        for call in (
+                "$(call soong_config_set,lineage_health,charging_control_charging_path,/sys/class/power_supply/battery/charging_enabled)",
+                "$(call soong_config_set,lineage_health,charging_control_charging_enabled,1)",
+                "$(call soong_config_set,lineage_health,charging_control_charging_disabled,0)",
+                "$(call soong_config_set_bool,lineage_health,charging_control_supports_bypass,true)",
+                "$(call soong_config_set_bool,lineage_health,charging_control_supports_toggle,true)",
+                "$(call soong_config_set_bool,lineage_health,charging_control_supports_deadline,false)",
+                "$(call soong_config_set_bool,lineage_health,charging_control_supports_limit,false)",
+                "$(call soong_config_set,lineage_health,fast_charge_node,/sys/class/power_supply/battery/fast_charge_mode)",
+                "$(call soong_config_set,lineage_health,fast_charge_value_none,0)",
+                "$(call soong_config_set,lineage_health,fast_charge_value_fast_charge,1)",
+                "$(call soong_config_set,lineage_health,fast_charge_value_super_fast_charge,2)"):
+            self.assertIn(call, lines)
+        power_rc = commands(ROOT / "configs/power/init.j706f.power.rc")
+        for path in (supply + "charging_enabled", supply + "fast_charge_mode"):
+            self.assertIn(["chown", "system", "system", path], power_rc)
+            self.assertIn(["chmod", "0664", path], power_rc)
+        te = "\n".join(path.read_text() for path in policy.glob("*.te"))
+        self.assertIn("allow hal_lineage_health_default vendor_sysfs_battery_supply:dir search;", te)
+        self.assertIn("allow hal_lineage_health_default vendor_j706f_sysfs_charging:file rw_file_perms;",
+                      te)
 
     def test_rotation_and_double_tap(self):
         props = make_values(ROOT / "configs/audio/audio.mk", "PRODUCT_VENDOR_PROPERTIES")

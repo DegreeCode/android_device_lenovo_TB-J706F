@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Permit the system-owned haptics service to operate the PM6150 LED
-# interface. Leave voltage, gains and calibration under driver control.
+# interface with a gentle voltage cap. Leave gains and calibration under
+# driver control.
 on early-boot
     chown system system /sys/class/leds/vibrator/state
     chown system system /sys/class/leds/vibrator/duration
     chown system system /sys/class/leds/vibrator/activate
+    chown system system /sys/class/leds/vibrator/vmax_mv
+    write /sys/class/leds/vibrator/vmax_mv 2400

@@ -200,5 +200,11 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(manifest.get("target-level"), "7")
         self.assertIsNone(manifest.find("kernel[@target-level]"))
         for xml in TREE.glob("overlay*/**/*.xml"):
-            tag = "device" if xml == TREE / "overlay/frameworks/base/core/res/res/xml/power_profile.xml" else "resources"
+            if xml == TREE / "overlay/frameworks/base/core/res/res/xml/power_profile.xml":
+                tag = "device"
+            elif xml == (TREE / "overlay-lineage/lineage-sdk/lineage/res/res/xml/"
+                                "profile_default.xml"):
+                tag = "profiles"
+            else:
+                tag = "resources"
             self.assertEqual(ET.parse(xml).getroot().tag, tag, xml.name)
