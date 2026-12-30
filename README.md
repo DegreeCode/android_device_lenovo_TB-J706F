@@ -28,15 +28,15 @@ relock with modified images installed. Expect data loss on relocking.
 Use the paired revisions from
 [J706F.xml](https://github.com/DegreeCode/android_local_manifests_TB-J706F/blob/next/J706F.xml).
 The device tree lives at `device/lenovo/J706F`. The kernel source at
-`kernel/lenovo/sm6150` is Revanta `4.14.357.revanta.2026.12.28`.
+`kernel/lenovo/sm6150` is Revanta `4.14.357.revanta.2026.12.29`.
 The ROM uses the release string
-`4.14.357-revanta.2026.12.28` for checkvintf and adds XZ decompression
+`4.14.357-revanta.2026.12.29` for checkvintf and adds XZ decompression
 for the ROW boot and recovery ramdisks. Keep `CONFIG_PSTORE_PMSG=y`
 alongside production ramoops for persistent userspace logs.
 Use a clean output directory when changing kernel profiles. Build all
 44 signed modules with this kernel. Modules from stock ROW, ZUI or the standalone release are incompatible.
 
-Install the [kernel build prerequisites](https://github.com/DegreeCode/android_kernel_lenovo_TB-J706F/blob/4.14.357.revanta.2026.12.28/scripts/tb-j706f/PHASE4.md)
+Install the [kernel build prerequisites](https://github.com/DegreeCode/android_kernel_lenovo_TB-J706F/blob/4.14.357.revanta.2026.12.29/scripts/tb-j706f/PHASE4.md)
 including `libdeflate-gzip` and dtc 1.7.2. The packaging rule uses
 the kernel tree's Phase 4 compressor when the standard gzip stream
 exceeds the 16,744,448 bytes available before the ramdisk. Both boot

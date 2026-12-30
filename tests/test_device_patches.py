@@ -298,8 +298,8 @@ class DevicePatches(unittest.TestCase):
         self.assertTrue(all(action["Duration"] == 600 for action in launch))
 
     def test_kernel_release_28(self):
-        release = "4.14.357-revanta.2026.12.28"
-        suffix = "-revanta.2026.12.28"
+        release = "4.14.357-revanta.2026.12.29"
+        suffix = "-revanta.2026.12.29"
         legacy = "2026.12.27"
         expected = {
             "configs/kernel/BoardConfigKernel.mk": [f"J706F_KERNEL_SUFFIX := {suffix}"],
@@ -308,12 +308,12 @@ class DevicePatches(unittest.TestCase):
             "tests/test_d5_kernel.py": [f"4.14.357{suffix}", f'LOCALVERSION": "{suffix}"'],
             "tests/test_d5_boot.py": [f"Linux version {release}"],
             "tests/test_d5_vintf.py": [f'RELEASE = "{release}"'],
-            "README.md": [f"4.14.357.revanta.2026.12.28", release],
+            "README.md": [f"4.14.357.revanta.2026.12.29", release],
         }
         paths = [(TREE / path, tokens) for path, tokens in expected.items()]
         local_readme = TREE.parent / "local_manifests/README.md"
         if local_readme.is_file():
-            paths.append((local_readme, ["4.14.357.revanta.2026.12.28", release]))
+            paths.append((local_readme, ["4.14.357.revanta.2026.12.29", release]))
         for path, tokens in paths:
             text = path.read_text()
             self.assertNotIn(legacy, text, path)
