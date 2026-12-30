@@ -29,8 +29,11 @@ static bool read_channel(int channel, uint8_t value[4]) {
 // protection handshake and mute, and rejects late or conflicting writes.
 static bool load(struct mixer* card, uint8_t values[4][4]) {
     struct mixer_ctl *ctl[4], *balance[4], *slot[4];
-    // S630601 speaker-reverse-default uses 1/3 right, 2/4 left.
-    // Revanta commits the complementary RX2 slot in the same transaction.
+    // Stock ROW CS35L41 routing keeps ASPRX1 slot 0 (Left) and ASPRX2 slot 1
+    // (Right) on all four amps. DSP1X CH_BAL selects DSP input 1 (ASPRX1) for
+    // left and input 2 (ASPRX2) for right, so never flip the ASPRX slot here:
+    // doing both double-swaps SPK1/SPK3 back to Left. Default landscape
+    // rotation 0 (camera on top): SPK1/SPK3 right, SPK2/SPK4 left.
     for (int i = 0; i < 4; i++) {
         char name[64];
         snprintf(name, sizeof(name), "SPK%d DSP1X protection cd CAL_R", i + 1);
@@ -45,12 +48,20 @@ static bool load(struct mixer* card, uint8_t values[4][4]) {
         slot[i] = mixer_get_ctl_by_name(card, name);
         if (!slot[i]) return false;
     }
+    bool ch_bal_set = false;
+    for (int i = 0; i < 4; i++) {
+        uint8_t cur[4] = {};
+        if (mixer_ctl_get_array(balance[i], cur, 4) == 0 &&
+            (cur[0] | cur[1] | cur[2] | cur[3]) != 0) {
+            ch_bal_set = true;
+        }
+    }
     for (int i = 0; i < 4; i++) {
         int right = (i % 2 == 0);
         uint8_t bal[4] = {0, static_cast<uint8_t>(right ? 0x40 : 0), 0, 0};
-        if (mixer_ctl_set_value(slot[i], 0, right) < 0 ||
-            mixer_ctl_get_value(slot[i], 0) != right ||
-            mixer_ctl_set_array(balance[i], bal, 4)) return false;
+        if (mixer_ctl_set_value(slot[i], 0, 0) < 0 ||
+            mixer_ctl_get_value(slot[i], 0) != 0) return false;
+        if (!ch_bal_set && mixer_ctl_set_array(balance[i], bal, 4)) return false;
     }
     for (int i = 0; i < 4; i++) {
         uint8_t check[4] = {};

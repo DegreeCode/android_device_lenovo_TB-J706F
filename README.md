@@ -72,8 +72,11 @@ Modem state remains volatile. A diagnostic helper reports only differing
 byte and sector counts relative to the originals, never file contents. Speaker initialization reads each channel's factory
 record locally. It validates all four words before loading CAL_R and checks
 the mixer readback. It never substitutes a calibration or enables the
-amplifiers. Channels 1 and 3 use the right slot and 2 and 4 the left slot
-at startup, matching the ROW default. Rotation is a separate test.
+amplifiers. All four amplifiers keep ASPRX1 on slot 0 (left) and ASPRX2 on
+slot 1 (right), matching the ROW mixer defaults; DSP1X CH_BAL selects right
+on channels 1 and 3 and left on 2 and 4 at startup (preserving any live
+rotation balance on boot-completed reruns), while the audio HAL updates
+CH_BAL dynamically across all four orientations.
 
 Battery protection is off by default. Setting
 `persist.vendor.j706f.battery.protect=1` starts the board service. It
