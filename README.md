@@ -89,6 +89,12 @@ The Cherokee Bluetooth HAL uses the board UART and power
 device, with software A2DP through the Android Bluetooth audio provider.
 Keep device-specific calibration and addresses out of the vendor tree.
 
+The Relay development configuration enables HFP HF and AG registration.
+The primary audio policy declares detachable SCO endpoints. The initial HF
+audio route and CAF HFP loopback remain disabled until the ROW PCM mapping
+is verified on Pearl. The optional RevantaRelayMock app simulates call
+controls separately from Bluetooth audio.
+
 The CAF display stack opens `libsdedrm.so` at runtime. The four CS35L41
 amplifiers share one protection image and use separate tuning and switch
 files. The ROW image supplies three switch profiles per speaker. Keep

@@ -54,12 +54,19 @@
                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
                 </devicePort>
                 <devicePort tagName="Built-In Mic" type="AUDIO_DEVICE_IN_BUILTIN_MIC" role="source"/>
+                <devicePort tagName="BT SCO" type="AUDIO_DEVICE_OUT_BLUETOOTH_SCO" role="sink"/>
+                <devicePort tagName="BT SCO Headset" type="AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET" role="sink"/>
+                <devicePort tagName="BT SCO Car Kit" type="AUDIO_DEVICE_OUT_BLUETOOTH_SCO_CARKIT" role="sink"/>
+                <devicePort tagName="BT SCO Headset Mic" type="AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET" role="source"/>
             </devicePorts>
             <routes>
                 <route type="mix" sink="Speaker" sources="primary output,deep_buffer,compressed_offload,voip_rx"/>
                 <route type="mix" sink="DisplayPort" sources="primary output,compressed_offload"/>
-                <route type="mix" sink="primary input" sources="Built-In Mic"/>
-                <route type="mix" sink="voip_tx" sources="Built-In Mic"/>
+                <route type="mix" sink="BT SCO" sources="primary output,voip_rx"/>
+                <route type="mix" sink="BT SCO Headset" sources="primary output,voip_rx"/>
+                <route type="mix" sink="BT SCO Car Kit" sources="primary output,voip_rx"/>
+                <route type="mix" sink="primary input" sources="Built-In Mic,BT SCO Headset Mic"/>
+                <route type="mix" sink="voip_tx" sources="Built-In Mic,BT SCO Headset Mic"/>
             </routes>
         </module>
         <xi:include href="bluetooth_audio_policy_configuration_7_0.xml"/>

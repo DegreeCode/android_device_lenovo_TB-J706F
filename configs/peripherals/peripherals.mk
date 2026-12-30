@@ -26,9 +26,15 @@ PRODUCT_VENDOR_PROPERTIES += \
     persist.vendor.qcom.bluetooth.soc=cherokee \
     bluetooth.profile.gatt.enabled=true \
     bluetooth.profile.a2dp.source.enabled=true \
+    bluetooth.profile.hfp.hf.enabled=true \
+    bluetooth.profile.hfp.ag.enabled=true \
     bluetooth.profile.avrcp.target.enabled=true \
     bluetooth.profile.hid.host.enabled=true \
     bluetooth.profile.opp.enabled=true
+
+# Relay can register the phone's HFP account before its audio path is ready.
+# Leave incoming HF audio on the phone until the PCM mapping is verified.
+PRODUCT_SYSTEM_PROPERTIES += bluetooth.headset_client.initial_audio_route.enabled=false
 
 # The PM6150 vibrator uses the LED interface, without a PAL audio client.
 PRODUCT_PACKAGES += vendor.qti.hardware.vibrator.service

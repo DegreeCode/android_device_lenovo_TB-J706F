@@ -6,11 +6,16 @@ PRODUCT_PACKAGES += \
     android.hardware.audio@7.0-impl \
     android.hardware.audio.effect@7.0-impl \
     audio.primary.sm6150 \
+    libhfp \
     libqti_vndfwk_detect.vendor \
     audio.r_submix.default \
     audio.usb.default \
     audio.bluetooth.default \
     android.hardware.bluetooth.audio-impl
+
+# Build the CAF extension for the 32-bit service. Do not start its loopback
+# with ROW's hfp_pcm_dev_id=39 until the Pearl sound card is verified.
+PRODUCT_VENDOR_PROPERTIES += vendor.audio.feature.hfp.enable=false
 
 # ROW PCM scheduling and speaker protection request. This does not
 # establish that a protection plugin initialized or permit playback.

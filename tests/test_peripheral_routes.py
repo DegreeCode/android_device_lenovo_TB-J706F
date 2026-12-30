@@ -108,6 +108,29 @@ class PeripheralRoutes(unittest.TestCase):
         bt, = [path for path in includes if path.startswith("bluetooth_")]
         self.assertIn("vendor/etc/" + bt, [e.split(":")[1] for e in make_values(audio, "PRODUCT_COPY_FILES")])
 
+    def test_relay_hfp_registration_and_sco_ports(self):
+        peripherals = PERIPHERALS / "peripherals.mk"
+        props = make_values(peripherals, "PRODUCT_VENDOR_PROPERTIES")
+        self.assertCountEqual([p for p in props if p.startswith("bluetooth.profile.hfp.")],
+                              ["bluetooth.profile.hfp.hf.enabled=true",
+                               "bluetooth.profile.hfp.ag.enabled=true"])
+        self.assertIn("bluetooth.headset_client.initial_audio_route.enabled=false",
+                      make_values(peripherals, "PRODUCT_SYSTEM_PROPERTIES"))
+        audio = ROOT / "configs/audio"
+        self.assertIn("libhfp", make_values(audio / "audio.mk", "PRODUCT_PACKAGES"))
+        self.assertIn("vendor.audio.feature.hfp.enable=false",
+                      make_values(audio / "audio.mk", "PRODUCT_VENDOR_PROPERTIES"))
+        policy = ET.parse(audio / "audio_policy_configuration.xml")
+        primary, = policy.findall("modules/module[@name='primary']")
+        ports = [(p.get("tagName"), p.get("type"), p.get("role"))
+                 for p in primary.findall("devicePorts/devicePort") if "SCO" in p.get("type")]
+        self.assertCountEqual(ports, [
+            ("BT SCO", "AUDIO_DEVICE_OUT_BLUETOOTH_SCO", "sink"),
+            ("BT SCO Headset", "AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET", "sink"),
+            ("BT SCO Car Kit", "AUDIO_DEVICE_OUT_BLUETOOTH_SCO_CARKIT", "sink"),
+            ("BT SCO Headset Mic", "AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET", "source"),
+        ])
+
     def test_board_nodes_and_wifi_owner(self):
         nodes = {r[0]: r[1:] for r in commands(ROOT / "rootdir/etc/ueventd.rc")}
         for node in ("/dev/ttyHS0", "/dev/btpower"):
@@ -513,8 +536,11 @@ class PeripheralRoutes(unittest.TestCase):
         routes = [(r.get("type"), r.get("sink"), r.get("sources")) for r in primary.findall("routes/route")]
         self.assertCountEqual(routes, [("mix", "DisplayPort", "primary output,compressed_offload"),
                                        ("mix", "Speaker", "primary output,deep_buffer,compressed_offload,voip_rx"),
-                                       ("mix", "voip_tx", "Built-In Mic"),
-                                       ("mix", "primary input", "Built-In Mic")])
+                                       ("mix", "BT SCO", "primary output,voip_rx"),
+                                       ("mix", "BT SCO Headset", "primary output,voip_rx"),
+                                       ("mix", "BT SCO Car Kit", "primary output,voip_rx"),
+                                       ("mix", "voip_tx", "Built-In Mic,BT SCO Headset Mic"),
+                                       ("mix", "primary input", "Built-In Mic,BT SCO Headset Mic")])
         includes = policy.findall("modules/{http://www.w3.org/2001/XInclude}include")
         self.assertCountEqual([node.get("href") for node in includes], [
             "bluetooth_audio_policy_configuration_7_0.xml", "usb_audio_policy_configuration.xml",
