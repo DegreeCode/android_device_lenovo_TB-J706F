@@ -27,6 +27,7 @@ import zipfile
 PHYSICAL = {"boot": 67108864, "recovery": 100663296, "dtbo": 25165824}
 META = {"vbmeta": "SHA256_RSA4096", "vbmeta_system": "SHA256_RSA2048"}
 LOGICAL = ("system", "system_ext", "product", "vendor")
+MIN_FREE_INODES = {"product": 2048, "system_ext": 512, "system": 512}
 COVERED = {"vbmeta": set(PHYSICAL) | {"vendor", "vbmeta_system"},
            "vbmeta_system": {"system", "system_ext", "product"}}
 SUPER = 12884901888
@@ -111,6 +112,19 @@ def check_capacity(name, expanded):
     if name in PHYSICAL:
         # The footer must be at the end of its destination GPT partition.
         require(expanded == limit, name + " footer not at GPT boundary")
+
+
+def check_ext4_inodes(name, image):
+    """Check the primary superblock of an expanded ext4 image with add-on space."""
+    superblock = read_at(image, 1024, 1024)
+    magic, = struct.unpack_from("<H", superblock, 56)
+    require(magic == 0xEF53, name + " invalid ext4 magic")
+    total, = struct.unpack_from("<I", superblock, 0)
+    free, = struct.unpack_from("<I", superblock, 16)
+    require(free <= total, name + " invalid ext4 inode counts")
+    minimum = MIN_FREE_INODES[name]
+    require(free >= minimum, f"{name} has {free} free inodes, need at least {minimum}")
+    return {"inodes_total": total, "inodes_free": free}
 
 
 def check_footer(name, size, footer, vbmeta_bytes, desc):
@@ -244,6 +258,8 @@ def inspect_image(av, path, image, trust, *, parsed=None):
         check_footer(name, size, footer, len(raw), rows[name])
         info.update(original_bytes=footer.original_image_size, vbmeta_offset=footer.vbmeta_offset,
                     vbmeta_bytes=footer.vbmeta_size)
+    if name in MIN_FREE_INODES:
+        info.update(check_ext4_inodes(name, image))
     if name in LOGICAL or Path(image.name) != path:
         info["expanded_sha256"] = ranges_digest(image, [(0, size)])
     return info

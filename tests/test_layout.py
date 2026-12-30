@@ -74,6 +74,7 @@ class LayoutTest(unittest.TestCase):
             prefix = f"BOARD_{image}IMAGE_"
             self.assertEqual(board[prefix + "FILE_SYSTEM_TYPE"], "ext4")
             self.assertEqual(int(board[prefix + "PARTITION_RESERVED_SIZE"]), mib << 20)
+            self.assertEqual(board[prefix + "EXTFS_INODE_COUNT"], "-1")
             self.assertNotIn(prefix + "PARTITION_SIZE", board)
 
     def test_avb_ownership(self):

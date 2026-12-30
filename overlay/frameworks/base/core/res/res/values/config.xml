@@ -6,6 +6,11 @@
     <bool name="config_supportDoubleTapWake">true</bool>
     <bool name="config_supportAudioSourceUnprocessed">true</bool>
 
+    <string-array name="config_biometric_sensors" translatable="false">
+        <item>0:2:15</item>
+    </string-array>
+    <bool name="config_is_powerbutton_fps">true</bool>
+
     <bool name="config_enableAutoPowerModes">true</bool>
     <integer name="config_screenBrightnessDoze">17</integer>
     <bool name="config_dozeAfterScreenOff">true</bool>

@@ -5,6 +5,7 @@ import json
 import importlib.util
 import io
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 import zipfile
@@ -161,6 +162,49 @@ class PartitionTest(unittest.TestCase):
             with patch.object(part.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "simg2img")):
                 with self.assertRaises(subprocess.CalledProcessError), part.opened_image(image):
                     self.fail("opened failed expansion")
+
+    def inspect_logical(self, name, free, magic=0xEF53):
+        # Keep the packed input distinct so only the expanded image has a superblock.
+        raw = bytearray(4 * 4096)  # filesystem, hashtree, vbmeta, footer
+        struct.pack_into("<I", raw, 1024, 100000)
+        struct.pack_into("<I", raw, 1024 + 16, free)
+        struct.pack_into("<H", raw, 1024 + 56, magic)
+        image = io.BytesIO(raw)
+        image.image_size = len(raw)
+        footer = SimpleNamespace(version_major=1, version_minor=0, original_image_size=4096,
+                                 vbmeta_size=896, vbmeta_offset=8192)
+        desc = SimpleNamespace(partition_name=name, flags=0, encode=lambda: b"descriptor",
+                               image_size=4096, root_digest=b"root", tree_size=4096, tree_offset=4096,
+                               data_block_size=4096, hash_block_size=4096, dm_verity_version=1,
+                               fec_num_roots=0, fec_offset=0, fec_size=0)
+        header = SimpleNamespace(SIZE=256, authentication_data_block_size=0, auxiliary_data_block_size=640,
+                                 algorithm_type=0, public_key_size=0, rollback_index=0,
+                                 rollback_index_location=0, flags=0)
+        av = SimpleNamespace(lookup_algorithm_by_type=lambda _: ("NONE",), AvbHashtreeDescriptor=SimpleNamespace,
+                             AvbPropertyDescriptor=str, AvbKernelCmdlineDescriptor=bytes)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / (name + ".img")
+            path.write_bytes(b"packed")
+            return part.inspect_image(av, path, image, {}, parsed=(footer, header, [desc], bytes(896)))
+
+    def test_reserved_ext4_inodes(self):
+        for name, minimum in (("product", 2048), ("system_ext", 512), ("system", 512)):
+            with self.subTest(name=name):
+                result = self.inspect_logical(name, minimum)
+                self.assertEqual(result["inodes_total"], 100000)
+                self.assertEqual(result["inodes_free"], minimum)
+                for free in (0, minimum - 1):
+                    with self.assertRaisesRegex(part.Invalid, f"{name} has {free} free inodes"):
+                        self.inspect_logical(name, free)
+                with self.assertRaisesRegex(part.Invalid, "ext4 magic"):
+                    self.inspect_logical(name, minimum, magic=0x53EF)
+                with self.assertRaisesRegex(part.Invalid, "inode counts"):
+                    self.inspect_logical(name, 100001)
+
+    def test_vendor_skips_inode_check(self):
+        result = self.inspect_logical("vendor", 0, magic=0)
+        self.assertNotIn("inodes_total", result)
+        self.assertNotIn("inodes_free", result)
 
     def test_footer_capacity_and_truncation(self):
         capacity = part.PHYSICAL["dtbo"]

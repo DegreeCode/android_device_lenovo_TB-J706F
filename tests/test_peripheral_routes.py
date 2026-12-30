@@ -311,6 +311,10 @@ class PeripheralRoutes(unittest.TestCase):
         })
 
     def test_fingerprint_registration(self):
+        config = ET.parse(ROOT / "overlay/frameworks/base/core/res/res/values/config.xml")
+        sensors = config.findall("string-array[@name='config_biometric_sensors']/item")
+        self.assertIn("0:2:15", [item.text for item in sensors])
+        self.assertEqual(config.findtext("bool[@name='config_is_powerbutton_fps']"), "true")
         goodix = "vendor.goodix.hardware.biometrics.fingerprint"
         android = "android.hardware.biometrics.fingerprint"
         interfaces = ["IGoodixFingerprintDaemon", "IGoodixFingerprintDaemonExt"]
