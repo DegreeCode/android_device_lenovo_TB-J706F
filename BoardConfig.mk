@@ -105,18 +105,15 @@ ifeq ($(TARGET_BUILD_VARIANT),user)
     ifneq ($(words $(sort $(J706F_AVB_RESOLVED))),2)
         $(error Supply distinct root and system keys)
     endif
-    ifneq ($(shell test "$(PLATFORM_SECURITY_PATCH_TIMESTAMP)" -gt 1691193600 2>/dev/null && echo yes),yes)
-        $(error Release security patch timestamp must be newer than ROW)
-    endif
     BOARD_AVB_ALGORITHM := SHA256_RSA4096
     BOARD_AVB_KEY_PATH := $(J706F_AVB_ROOT_KEY)
     BOARD_AVB_VBMETA_SYSTEM_KEY_PATH := $(J706F_AVB_SYSTEM_KEY)
-    BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX := $(PLATFORM_SECURITY_PATCH_TIMESTAMP)
 else
     BOARD_AVB_VBMETA_SYSTEM_KEY_PATH := external/avb/test/data/testkey_rsa2048.pem
-    # Match S630601 ROW (2023-08-05 UTC) during development.
-    BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX := 1691193600
 endif
+# Permanently pin vbmeta_system rollback index to S630601 ROW (2023-08-05 UTC)
+# across all build variants so it never advances past stock.
+BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX := 1691193600
 BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX_LOCATION := 2
 
 # Service-owned AIDL fragments are supplied by their packages.

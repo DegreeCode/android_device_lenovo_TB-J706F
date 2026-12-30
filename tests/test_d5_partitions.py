@@ -63,7 +63,7 @@ class PartitionTest(unittest.TestCase):
                     part.inspect_image(av, Path(name + ".img"), image, {}, parsed=(None, header, [], b""))
 
     def test_full_audit_rejects_non_row_index(self):
-        args = SimpleNamespace(avbtool=None, boot_only=False, release_spl=None, root_key_sha256="a" * 64,
+        args = SimpleNamespace(avbtool=None, boot_only=False, root_key_sha256="a" * 64,
                                system_key_sha256="b" * 64)
         with patch.object(part, "load_avbtool"):
             for index in (None, 0, 1691193599, 1796083200):
@@ -71,14 +71,11 @@ class PartitionTest(unittest.TestCase):
                 with self.subTest(index=index), self.assertRaisesRegex(part.Invalid, "S630601"):
                     part.audit(args)
 
-    def test_release_spl_requires_separate_keys(self):
-        self.assertEqual(part.release_index("2026-01-01", "a" * 64, "b" * 64), 1767225600)
+    def test_release_keys_require_separate_non_dev_keys(self):
+        part.check_release_keys("a" * 64, "b" * 64)
         for key in (*part.DEVELOPMENT_KEYS, "a" * 64, "", "placeholder"):
             with self.assertRaisesRegex(part.Invalid, "release AVB keys"):
-                part.release_index("2026-01-01", "a" * 64, key)
-        for date in ("2023-08-05", "2026-01", "2026-01-32"):
-            with self.assertRaises(ValueError):
-                part.release_index(date, "a" * 64, "b" * 64)
+                part.check_release_keys("a" * 64, key)
 
     def test_compact_and_packed_metadata(self):
         geometry = b"g" * 4096

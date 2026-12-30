@@ -9,7 +9,6 @@ physical hash footers. It never asserts trust in a chain that was not built.
 
 import argparse
 import contextlib
-from datetime import datetime, timezone
 import hashlib
 import importlib.util
 import json
@@ -410,14 +409,10 @@ def check_lp(root, reports):
             "simulated_two_slot_extents": duplicate}
 
 
-def release_index(spl, root_key, system_key):
-    require(re.fullmatch(r"\d{4}-\d{2}-\d{2}", spl), "expected platform SPL as YYYY-MM-DD")
-    index = int(datetime.strptime(spl, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
-    require(index > ROW_SYSTEM_INDEX, "release SPL must be newer than ROW")
+def check_release_keys(root_key, system_key):
     require(all(re.fullmatch("[a-f0-9]{64}", key or "") for key in (root_key, system_key)) and
             root_key != system_key and not DEVELOPMENT_KEYS.intersection({root_key, system_key}),
             "independent release AVB keys required")
-    return index
 
 
 def audit(args):
@@ -425,17 +420,14 @@ def audit(args):
     names = list(PHYSICAL)
     if args.boot_only:
         require(not any(x is not None for x in (args.root_key_sha256, args.system_key_sha256,
-                                                args.system_rollback, args.release_spl)), "chain inputs need full mode")
+                                                args.system_rollback)), "chain inputs need full mode")
     else:
         require(all(re.fullmatch("[a-f0-9]{64}", x or "") for x in
                     [args.root_key_sha256, args.system_key_sha256]), "two trusted AVB key digests required")
-        index = args.system_rollback
-        if args.release_spl:
-            index = release_index(args.release_spl, args.root_key_sha256, args.system_key_sha256)
-        else:
-            require(index == ROW_SYSTEM_INDEX, "expected the S630601 vbmeta_system rollback index")
+        require(args.system_rollback == ROW_SYSTEM_INDEX,
+                "expected the S630601 vbmeta_system rollback index")
         trust = {"vbmeta": (args.root_key_sha256, 0),
-                 "vbmeta_system": (args.system_key_sha256, index)}
+                 "vbmeta_system": (args.system_key_sha256, ROW_SYSTEM_INDEX)}
         names.extend([*LOGICAL, *META])
     tool_digest = file_digest(args.avbtool)
     av = load_avbtool(args.avbtool)
@@ -494,9 +486,7 @@ def main():
     parser.add_argument("--boot-only", action="store_true")
     parser.add_argument("--root-key-sha256")
     parser.add_argument("--system-key-sha256")
-    policy = parser.add_mutually_exclusive_group()
-    policy.add_argument("--system-rollback", type=int, help="S630601 vbmeta_system index (1691193600)")
-    policy.add_argument("--release-spl", help="user build platform security patch date (YYYY-MM-DD)")
+    parser.add_argument("--system-rollback", type=int, help="S630601 vbmeta_system index (1691193600)")
     args = parser.parse_args()
     if args.target_files and args.boot_only:
         parser.error("--target-files requires full AVB verification")

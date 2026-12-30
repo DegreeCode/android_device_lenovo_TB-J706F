@@ -6,9 +6,10 @@ codename `J706F`.
 **Development only. Do not flash.** Android 17 boot, encryption, recovery
 safeguards and full product compatibility still need device validation.
 
-Development builds pin the `vbmeta_system` rollback index to S630601 ROW
-(`1691193600`). This index cannot distinguish older builds with the same
-value. It does not reset device counters or guarantee stock boot after relocking.
+All builds permanently pin the `vbmeta_system` rollback index to S630601 ROW
+(`1691193600`). This prevents advancing past the stock counter, cannot
+distinguish older builds with the same value, and does not reset device
+counters or guarantee stock boot after relocking.
 
 Keep a separate copy of the original S630601 ROW service ZIP. Check its
 SHA-256 before testing. Optionally pass `--images DIR` for the nine original
@@ -316,12 +317,11 @@ initializes on all four CS35L41 devices.
 
 A `user` build requires distinct externally managed `J706F_AVB_ROOT_KEY`
 (RSA-4096) and `J706F_AVB_SYSTEM_KEY` (RSA-2048) paths. Keep private keys
-outside the repository. The system rollback index uses the platform SPL
-at midnight UTC. Pass `--variant user` to boot.py and replace
-`--system-rollback 1691193600` with `--release-spl YYYY-MM-DD` in
-partitions.py. Supply both release public key digests. Review the
-rollback policy before any deployment. These checks do not authorize
-flashing or relocking.
+outside the repository. The `vbmeta_system` rollback index stays permanently
+pinned to S630601 ROW (`1691193600`). Pass `--variant user` to `boot.py` and
+keep `--system-rollback 1691193600` in `partitions.py` while supplying both
+release public key digests. Review the rollback policy before any deployment.
+These checks do not authorize flashing or relocking.
 
 ## Platform checks
 

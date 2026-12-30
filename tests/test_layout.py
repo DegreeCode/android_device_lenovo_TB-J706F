@@ -109,17 +109,14 @@ class LayoutTest(unittest.TestCase):
 
         row, dev_key = str(part.ROW_SYSTEM_INDEX), "external/avb/test/data/testkey_rsa2048.pem"
         root, system = "sign/root.pem", "sign/system.pem"
-        stamp = str(part.ROW_SYSTEM_INDEX + 1)
-        release = (f"J706F_AVB_ROOT_KEY={root}", f"J706F_AVB_SYSTEM_KEY={system}",
-                   f"PLATFORM_SECURITY_PATCH_TIMESTAMP={stamp}")
-        for args, expected in ((("userdebug",), [dev_key, row]), (("user", *release), [root, system, stamp])):
+        release = (f"J706F_AVB_ROOT_KEY={root}", f"J706F_AVB_SYSTEM_KEY={system}")
+        for args, expected in ((("userdebug",), [dev_key, row]), (("user", *release), [root, system, row])):
             proc = run(*args)
             self.assertEqual((proc.returncode, proc.stdout.split()), (0, expected), proc.stderr)
-        for args in ((), release[:2], release[1:], (*release, f"J706F_AVB_ROOT_KEY={system}"),
+        for args in ((), release[:1], release[1:], (*release, f"J706F_AVB_ROOT_KEY={system}"),
                      (*release, "J706F_AVB_ROOT_KEY=sign/../sign/system.pem"),
                      (*release, "J706F_AVB_SYSTEM_KEY=./external/avb/test/data/key.pem"),
                      (*release, "J706F_AVB_SYSTEM_KEY=/android/external/avb/test/data/key.pem"),
-                     (*release, f"PLATFORM_SECURITY_PATCH_TIMESTAMP={row}"),
                      (*release, f"J706F_AVB_SYSTEM_KEY={dev_key}")):
             with self.subTest(args=args):
                 self.assertNotEqual(run("user", *args).returncode, 0)

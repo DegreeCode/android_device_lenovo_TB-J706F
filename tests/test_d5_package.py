@@ -416,11 +416,12 @@ class PackageTest(unittest.TestCase):
         report["images"]["vbmeta"]["public_key_sha256"] = "a" * 64
         report["images"]["vbmeta_system"]["public_key_sha256"] = "b" * 64
         partition_file.write_text(json.dumps(report))
-        with self.assertRaisesRegex(pkg.InvalidPackage, "rollback index"):
-            pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
+        pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
         report["images"]["vbmeta_system"]["rollback_index"] = 1767225600
         partition_file.write_text(json.dumps(report))
-        pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
+        with self.assertRaisesRegex(pkg.InvalidPackage, "rollback index"):
+            pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
+        report["images"]["vbmeta_system"]["rollback_index"] = 1691193600
         report["images"]["vendor"]["expanded_sha256"] = "changed"
         partition_file.write_text(json.dumps(report))
         with self.assertRaisesRegex(pkg.InvalidPackage, "AVB/LP report"):
