@@ -71,11 +71,13 @@ class PartitionTest(unittest.TestCase):
                 with self.subTest(index=index), self.assertRaisesRegex(part.Invalid, "S630601"):
                     part.audit(args)
 
-    def test_release_keys_require_separate_non_dev_keys(self):
-        part.check_release_keys("a" * 64, "b" * 64)
-        for key in (*part.DEVELOPMENT_KEYS, "a" * 64, "", "placeholder"):
-            with self.assertRaisesRegex(part.Invalid, "release AVB keys"):
-                part.check_release_keys("a" * 64, key)
+    def test_avb_keys_require_two_distinct_digests(self):
+        dev_root, dev_sys = sorted(part.DEVELOPMENT_KEYS)
+        part.check_distinct_keys(dev_root, dev_sys)
+        part.check_distinct_keys("a" * 64, "b" * 64)
+        for key in ("a" * 64, "", "placeholder"):
+            with self.assertRaisesRegex(part.Invalid, "distinct trusted AVB key"):
+                part.check_distinct_keys("a" * 64, key)
 
     def test_compact_and_packed_metadata(self):
         geometry = b"g" * 4096

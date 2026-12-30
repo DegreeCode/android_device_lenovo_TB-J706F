@@ -409,10 +409,10 @@ def check_lp(root, reports):
             "simulated_two_slot_extents": duplicate}
 
 
-def check_release_keys(root_key, system_key):
+def check_distinct_keys(root_key, system_key):
     require(all(re.fullmatch("[a-f0-9]{64}", key or "") for key in (root_key, system_key)) and
-            root_key != system_key and not DEVELOPMENT_KEYS.intersection({root_key, system_key}),
-            "independent release AVB keys required")
+            root_key != system_key,
+            "two distinct trusted AVB key digests required")
 
 
 def audit(args):
@@ -422,8 +422,7 @@ def audit(args):
         require(not any(x is not None for x in (args.root_key_sha256, args.system_key_sha256,
                                                 args.system_rollback)), "chain inputs need full mode")
     else:
-        require(all(re.fullmatch("[a-f0-9]{64}", x or "") for x in
-                    [args.root_key_sha256, args.system_key_sha256]), "two trusted AVB key digests required")
+        check_distinct_keys(args.root_key_sha256, args.system_key_sha256)
         require(args.system_rollback == ROW_SYSTEM_INDEX,
                 "expected the S630601 vbmeta_system rollback index")
         trust = {"vbmeta": (args.root_key_sha256, 0),

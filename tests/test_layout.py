@@ -109,15 +109,17 @@ class LayoutTest(unittest.TestCase):
 
         row, dev_key = str(part.ROW_SYSTEM_INDEX), "external/avb/test/data/testkey_rsa2048.pem"
         root, system = "sign/root.pem", "sign/system.pem"
-        release = (f"J706F_AVB_ROOT_KEY={root}", f"J706F_AVB_SYSTEM_KEY={system}")
-        for args, expected in ((("userdebug",), [dev_key, row]), (("user", *release), [root, system, row])):
+        custom = (f"J706F_AVB_ROOT_KEY={root}", f"J706F_AVB_SYSTEM_KEY={system}")
+        for args, expected in (
+            (("userdebug",), [dev_key, row]),
+            (("user",), [dev_key, row]),
+            (("user", *custom), [root, system, row]),
+            (("userdebug", *custom), [root, system, row]),
+        ):
             proc = run(*args)
             self.assertEqual((proc.returncode, proc.stdout.split()), (0, expected), proc.stderr)
-        for args in ((), release[:1], release[1:], (*release, f"J706F_AVB_ROOT_KEY={system}"),
-                     (*release, "J706F_AVB_ROOT_KEY=sign/../sign/system.pem"),
-                     (*release, "J706F_AVB_SYSTEM_KEY=./external/avb/test/data/key.pem"),
-                     (*release, "J706F_AVB_SYSTEM_KEY=/android/external/avb/test/data/key.pem"),
-                     (*release, f"J706F_AVB_SYSTEM_KEY={dev_key}")):
+        for args in (custom[:1], custom[1:], (*custom, f"J706F_AVB_ROOT_KEY={system}"),
+                     (*custom, "J706F_AVB_ROOT_KEY=sign/../sign/system.pem")):
             with self.subTest(args=args):
                 self.assertNotEqual(run("user", *args).returncode, 0)
 

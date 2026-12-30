@@ -321,13 +321,15 @@ which wrapped-key path vold actually uses before changing either fstab
 or the FBE verifier. Keep the amplifier guards enabled until protection
 initializes on all four CS35L41 devices.
 
-A `user` build requires distinct externally managed `J706F_AVB_ROOT_KEY`
-(RSA-4096) and `J706F_AVB_SYSTEM_KEY` (RSA-2048) paths. Keep private keys
-outside the repository. The `vbmeta_system` rollback index stays permanently
-pinned to S630601 ROW (`1691193600`). Pass `--variant user` to `boot.py` and
-keep `--system-rollback 1691193600` in `partitions.py` while supplying both
-release public key digests. Review the rollback policy before any deployment.
-These checks do not authorize flashing or relocking.
+Unlocked `user` and `userdebug` builds default to the AOSP AVB test keys
+(RSA-4096 root, RSA-2048 `vbmeta_system`) while APK, OTA and APEX signing
+uses your private `vendor/lineage-priv/keys` release keys. To override AVB
+with custom keys, set distinct `J706F_AVB_ROOT_KEY` (RSA-4096) and
+`J706F_AVB_SYSTEM_KEY` (RSA-2048) paths outside the repository. The
+`vbmeta_system` rollback index stays permanently pinned to S630601 ROW
+(`1691193600`). Pass `--variant user` to `boot.py` and keep
+`--system-rollback 1691193600` in `partitions.py` while supplying both
+AVB public key digests. These checks do not authorize flashing or relocking.
 
 ## Platform checks
 

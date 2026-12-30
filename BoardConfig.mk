@@ -86,22 +86,20 @@ TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
 # Vendor blobs come from the 2023-08-05 ROW release.
 VENDOR_SECURITY_PATCH := 2023-08-05
 
-# Production builds must supply both signing keys outside this tree.
+# Unlocked builds default to the AOSP AVB test keys (RSA-4096 root, RSA-2048
+# vbmeta_system) across all build variants. Supply both J706F_AVB_ROOT_KEY and
+# J706F_AVB_SYSTEM_KEY together to override with custom distinct keys.
 BOARD_AVB_ENABLE := true
 # Allow addon.d to change target filesystems while retaining signed boot hashes.
 BOARD_AVB_MAKE_VBMETA_IMAGE_ARGS += --flags 1
 BOARD_AVB_VBMETA_SYSTEM := system system_ext product
 BOARD_AVB_VBMETA_SYSTEM_ALGORITHM := SHA256_RSA2048
-ifeq ($(TARGET_BUILD_VARIANT),user)
+ifneq ($(strip $(J706F_AVB_ROOT_KEY)$(J706F_AVB_SYSTEM_KEY)),)
     ifneq ($(words $(J706F_AVB_ROOT_KEY)):$(words $(J706F_AVB_SYSTEM_KEY)),1:1)
-        $(error Set J706F_AVB_ROOT_KEY and J706F_AVB_SYSTEM_KEY for user builds)
+        $(error Set both J706F_AVB_ROOT_KEY and J706F_AVB_SYSTEM_KEY together)
     endif
     J706F_AVB_KEYS := $(abspath $(J706F_AVB_ROOT_KEY) $(J706F_AVB_SYSTEM_KEY))
     J706F_AVB_RESOLVED := $(foreach k,$(J706F_AVB_KEYS),$(or $(realpath $(k)),$(k)))
-    ifneq ($(strip $(findstring /external/avb/test/,$(J706F_AVB_KEYS) $(J706F_AVB_RESOLVED)) \
-                   $(filter testkey_%.pem,$(notdir $(J706F_AVB_KEYS) $(J706F_AVB_RESOLVED)))),)
-        $(error AVB test keys are forbidden for user builds)
-    endif
     ifneq ($(words $(sort $(J706F_AVB_RESOLVED))),2)
         $(error Supply distinct root and system keys)
     endif

@@ -562,8 +562,10 @@ def crosscheck_reports(images, boot_file, partition_file, system, target_hash, a
         flags = report.get("flags")
         require(type(flags) is int and flags == policy.header_flags(name),
                 name + " unexpected AVB header flags")
-    if system["ro.build.type"] == "user":
-        policy.check_release_keys(root["public_key_sha256"], child["public_key_sha256"])
+    try:
+        policy.check_distinct_keys(root.get("public_key_sha256"), child.get("public_key_sha256"))
+    except policy.Invalid as exc:
+        raise InvalidPackage(str(exc)) from exc
     require(root["rollback_index"] == 0 and child["rollback_index"] == policy.ROW_SYSTEM_INDEX,
             "Unexpected AVB rollback index")
     for name in ("boot", "recovery"):

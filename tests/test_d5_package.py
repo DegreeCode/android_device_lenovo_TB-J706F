@@ -365,7 +365,9 @@ class PackageTest(unittest.TestCase):
                       for name, image in images.items()}}
         report["avbtool_sha256"] = pkg.sha256(tool)
         report["images"]["vbmeta"]["rollback_index"] = 0
+        report["images"]["vbmeta"]["public_key_sha256"] = "7728e30f50bfa5cea165f473175a08803f6a8346642b5aa10913e9d9e6defef6"
         report["images"]["vbmeta_system"]["rollback_index"] = 1691193600
+        report["images"]["vbmeta_system"]["public_key_sha256"] = "22de3994532196f61c039e90260d78a93a4c57362c7e789be928036e80b77c8c"
         partition_file.write_text(json.dumps(report))
         self.assertEqual(set(pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)),
                          {"boot", "partitions"})
@@ -413,10 +415,18 @@ class PackageTest(unittest.TestCase):
                                    {**system, "ro.build.version.security_patch": "2023-08-05"}, "target", tool)
         boot["variant"] = system["ro.build.type"] = "user"
         boot_file.write_text(json.dumps(boot))
+        partition_file.write_text(json.dumps(report))
+        # Unlocked user builds accept AOSP AVB test keys as well as distinct custom keys.
+        pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
         report["images"]["vbmeta"]["public_key_sha256"] = "a" * 64
         report["images"]["vbmeta_system"]["public_key_sha256"] = "b" * 64
         partition_file.write_text(json.dumps(report))
         pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
+        report["images"]["vbmeta_system"]["public_key_sha256"] = "a" * 64
+        partition_file.write_text(json.dumps(report))
+        with self.assertRaisesRegex(pkg.InvalidPackage, "distinct trusted AVB key"):
+            pkg.crosscheck_reports(images, boot_file, partition_file, system, "target", tool)
+        report["images"]["vbmeta_system"]["public_key_sha256"] = "b" * 64
         report["images"]["vbmeta_system"]["rollback_index"] = 1767225600
         partition_file.write_text(json.dumps(report))
         with self.assertRaisesRegex(pkg.InvalidPackage, "rollback index"):
