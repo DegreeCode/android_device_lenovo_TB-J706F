@@ -234,6 +234,28 @@ so restored files can differ from the signed filesystem contents. The
 signatures, rollback checks and the physical boot, dtbo and recovery hashes
 remain required. The TWRP v1.1.8 partition protections remain unchanged.
 
+#### GApps installation and OTA preservation
+
+The standard ROM ZIP does not bundle Google apps. Install an Android 17
+(SDK 37, `arm64`) GApps package separately after flashing the ROM:
+
+1. Flash the ROM OTA ZIP (`lineage-24.0-*-J706F.zip`) via TWRP or Lineage
+   Recovery (`adb sideload`).
+2. Reboot to **Lineage Recovery** on the newly updated slot so the target
+   slot becomes active.
+3. In Lineage Recovery, select **Apply update → Apply from ADB** and run
+   `adb sideload <MindTheGapps-17.0.0-arm64.zip>`. Confirm **Yes** at the
+   expected signature prompt (add-on packages use their own signing key,
+   not the ROM key), then reboot to Android.
+
+Use Lineage Recovery for the initial GApps ZIP. TWRP v1.1.8 keeps `super`
+read-only (`BLKROSET=1`) outside verified A/B `payload.bin` OTAs, so
+`update-binary` add-on installers cannot write to `/system` or `/product`
+inside TWRP. Once GApps installs its `/system/addon.d/` script, future
+ROM updates applied through TWRP, ADB Sideload, or Android Updater run
+`backuptool_postinstall.sh` and preserve GApps automatically without
+re-flashing the GApps ZIP.
+
 ### Final target-files and OTA
 
 For every OTA check and every `user` build, `package.py` requires both
