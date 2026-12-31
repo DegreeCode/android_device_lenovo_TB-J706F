@@ -2,7 +2,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
     <string name="dolby_title">Dolby Atmos</string>
-    <string name="dolby_summary">Choose a sound profile and adjust audio effects</string>
     <string name="dolby_enable">Use Dolby Atmos</string>
     <string name="dolby_profile">Sound profile</string>
     <string-array name="dolby_profiles">
@@ -21,4 +20,21 @@
     <string name="dolby_reset_message">Restore the default settings for this profile?</string>
     <string name="dolby_unavailable">Dolby Atmos is unavailable.</string>
     <string name="dolby_retry">Try again</string>
+    <string name="dolby_custom_effects">Custom effects</string>
+    <string name="dolby_custom_summary">Choose an effect or adjust the 20-band equalizer.</string>
+    <string name="dolby_no_controls">No effects could be read for this profile. Try another audio output or retry.</string>
+    <string name="dolby_read_failed">Unavailable on the current output</string>
+    <string name="dolby_change_failed">Dolby did not apply this change.</string>
+    <string name="dolby_loading">Loading sound settings…</string>
+    <string name="dolby_eq_title">Graphic equalizer</string>
+    <string name="dolby_eq_summary">20 bands · 47 Hz to 19,688 Hz</string>
+    <string name="dolby_eq_retry">Tap to check equalizer availability on this output</string>
+    <string name="dolby_eq_flat">Reset equalizer</string>
+    <string name="dolby_eq_flat_message">Set all 20 bands to 0 dB? Other profile settings will stay the same.</string>
+    <string name="dolby_eq_unavailable">This output didn’t return equalizer values. Check that Dolby Atmos and the Custom profile are active, then try again.</string>
+    <string name="dolby_eq_bass">Bass</string>
+    <string name="dolby_eq_mid">Midrange</string>
+    <string name="dolby_eq_treble">Treble</string>
+    <string name="dolby_eq_frequency">%1$,d Hz</string>
+    <string name="dolby_eq_gain">%1$s dB</string>
 </resources>

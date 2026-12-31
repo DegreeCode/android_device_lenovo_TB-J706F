@@ -33,6 +33,17 @@ PRODUCT_COPY_FILES += \
     device/lenovo/J706F/configs/power/powerhint.json:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.json \
     device/lenovo/J706F/configs/power/init.j706f.power.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.j706f.power.rc
 
+# This panel has no display idle_state node. In the timed fallback the
+# Lineage interaction handler overrides the durations in powerhint.json.
+# A long fling starts both hints together. INTERACTION wins for up to
+# 240 ms. The lower floors in INTERACTION_PLACEMENT then cover rendering
+# and composition until at most 720 ms from the original request.
+PRODUCT_VENDOR_PROPERTIES += \
+    vendor.powerhal.disp.idle_support=false \
+    vendor.powerhal.interaction.offset=0 \
+    vendor.powerhal.interaction.min=120 \
+    vendor.powerhal.interaction.max=240
+
 PRODUCT_SYSTEM_PROPERTIES += ro.charger.enable_suspend=1
 
 PRODUCT_COPY_FILES += \

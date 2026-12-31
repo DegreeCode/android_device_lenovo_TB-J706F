@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.degreecode.revanta.tuning"
+    android:sharedUserId="android.uid.system">
+
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.REBOOT" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_parts"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.SubSettingsBase.Expressive">
+        <activity
+            android:name=".RamExpansionActivity"
+            android:exported="true"
+            android:icon="@drawable/ic_ram_expansion"
+            android:label="@string/ram_title" />
+
+        <activity
+            android:name=".VolumeStepsActivity"
+            android:exported="true"
+            android:icon="@drawable/ic_volume_steps"
+            android:label="@string/volume_title" />
+    </application>
+</manifest>

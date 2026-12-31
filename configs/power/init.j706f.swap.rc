@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Use 6 GiB when unset. Keep explicit 3 on the original ROW fstab
+# (half of usable RAM). A selection of 0 leaves swap disabled.
+on boot && property:persist.sys.j706f.zram_gb=""
+    write /sys/block/zram0/comp_algorithm lz4
+    swapon_all /system_ext/etc/fstab.j706f.zram_6g
+
+on boot && property:persist.sys.j706f.zram_gb=3
+    write /sys/block/zram0/comp_algorithm lz4
+    swapon_all /vendor/etc/fstab.qcom
+
+on boot && property:persist.sys.j706f.zram_gb=2
+    write /sys/block/zram0/comp_algorithm lz4
+    swapon_all /system_ext/etc/fstab.j706f.zram_2g
+
+on boot && property:persist.sys.j706f.zram_gb=4
+    write /sys/block/zram0/comp_algorithm lz4
+    swapon_all /system_ext/etc/fstab.j706f.zram_4g
+
+on boot && property:persist.sys.j706f.zram_gb=6
+    write /sys/block/zram0/comp_algorithm lz4
+    swapon_all /system_ext/etc/fstab.j706f.zram_6g
+
+on boot && property:persist.sys.j706f.zram_gb=12
+    write /sys/block/zram0/comp_algorithm lz4
+    swapon_all /system_ext/etc/fstab.j706f.zram_12g

@@ -287,19 +287,19 @@ class DevicePatches(unittest.TestCase):
         config = json.loads((TREE / "configs/power/powerhint.json").read_text())
         nodes = {node["Name"]: node for node in config["Nodes"]}
         self.assertEqual(nodes["LittleMin"]["Values"],
-                         ["1804800", "1708800", "1248000", "300000"])
+                         ["1804800", "1708800", "1248000", "768000", "300000"])
         self.assertEqual(nodes["BigMin"]["Values"],
-                         ["2208000", "1939200", "1209600", "300000"])
+                         ["2208000", "1939200", "1209600", "806400", "300000"])
         self.assertEqual((nodes["LittleMin"]["DefaultIndex"],
-                          nodes["BigMin"]["DefaultIndex"]), (3, 3))
+                          nodes["BigMin"]["DefaultIndex"]), (4, 4))
         actions = [action for action in config["Actions"]
                    if action["PowerHint"] == "INTERACTION"]
         self.assertCountEqual(actions, [
-            {"PowerHint": "INTERACTION", "Node": "LittleMin", "Duration": 250,
+            {"PowerHint": "INTERACTION", "Node": "LittleMin", "Duration": 120,
              "Value": "1248000"},
-            {"PowerHint": "INTERACTION", "Node": "BigMin", "Duration": 250,
+            {"PowerHint": "INTERACTION", "Node": "BigMin", "Duration": 120,
              "Value": "1209600"},
-            {"PowerHint": "INTERACTION", "Node": "SchedTuneBoost", "Duration": 250,
+            {"PowerHint": "INTERACTION", "Node": "SchedTuneBoost", "Duration": 150,
              "Value": "15"},
         ])
         display = [action for action in config["Actions"]
@@ -313,10 +313,52 @@ class DevicePatches(unittest.TestCase):
         self.assertTrue(launch)
         self.assertTrue(all(action["Duration"] == 600 for action in launch))
 
-    def test_kernel_release_28(self):
-        release = "4.14.357-revanta.2026.12.30"
-        suffix = "-revanta.2026.12.30"
-        legacy = "2026.12.27"
+    def test_fling_placement_has_lowest_active_priority(self):
+        config = json.loads((TREE / "configs/power/powerhint.json").read_text())
+        placement = [a for a in config["Actions"] if a["PowerHint"] == "INTERACTION_PLACEMENT"]
+        expected = {"LittleMin": "768000", "BigMin": "806400", "SchedTuneBoost": "1"}
+        self.assertCountEqual(placement, [
+            {"PowerHint": "INTERACTION_PLACEMENT", "Node": name, "Duration": 720, "Value": value}
+            for name, value in expected.items()
+        ])
+        # libperfmgr uses the first value with an unexpired request on each node.
+        nodes = {n["Name"]: n for n in config["Nodes"]}
+        for name, value in expected.items():
+            node = nodes[name]
+            index = node["Values"].index(value)
+            self.assertEqual(index + 1, node["DefaultIndex"])
+            for action in config["Actions"]:
+                if action["Node"] == name and action["PowerHint"] != "INTERACTION_PLACEMENT":
+                    self.assertLess(node["Values"].index(action["Value"]), index)
+
+    def test_interaction_without_panel_idle_notification(self):
+        power = TREE / "configs/power"
+        values = make_values(power / "power.mk", "PRODUCT_VENDOR_PROPERTIES")
+        settings = [p.split("=", 1) for p in values if p.startswith("vendor.powerhal.")]
+        props = dict(settings)
+        self.assertEqual(len(settings), len(props))
+        self.assertEqual(props["vendor.powerhal.disp.idle_support"], "false")
+        # InteractionHandler::Acquire passes an explicit duration to DoHint.
+        # Omitting one of these overrides would restore the long HAL default.
+        low, high, extra = (int(props["vendor.powerhal.interaction." + name])
+                            for name in ("min", "max", "offset"))
+        self.assertEqual((low, high, extra), (120, 240, 0))
+        config = json.loads((power / "powerhint.json").read_text())
+        cpu = [a for a in config["Actions"]
+               if a["PowerHint"] == "INTERACTION" and a["Node"] in ("LittleMin", "BigMin")]
+        self.assertEqual([a["Duration"] for a in cpu], [low, low])
+        # The physical touch burst is separate from the sustained HAL floor.
+        init = (power / "init.j706f.power.rc").read_text()
+        self.assertIn('input_boost_freq "0:1248000 6:1555200"', init)
+        self.assertIn("input_boost_ms 60", init)
+        self.assertLess(int(next(a["Value"] for a in cpu if a["Node"] == "BigMin")),
+                        1555200)
+
+    def test_kernel_release_consistency(self):
+        version = "2026.12.31"
+        suffix = f"-revanta.{version}"
+        release = f"4.14.357{suffix}"
+        standalone = f"4.14.357.revanta.{version}"
         expected = {
             "configs/kernel/BoardConfigKernel.mk": [f"J706F_KERNEL_SUFFIX := {suffix}"],
             "configs/kernel/verify_config.py": [f'RELEASE = "{release}"'],
@@ -324,15 +366,15 @@ class DevicePatches(unittest.TestCase):
             "tests/test_d5_kernel.py": [f"4.14.357{suffix}", f'LOCALVERSION": "{suffix}"'],
             "tests/test_d5_boot.py": [f"Linux version {release}"],
             "tests/test_d5_vintf.py": [f'RELEASE = "{release}"'],
-            "README.md": [f"4.14.357.revanta.2026.12.30", release],
+            "README.md": [standalone, release, "REVANTA_BUILD=31 RELEASE_SEP=-"],
         }
         paths = [(TREE / path, tokens) for path, tokens in expected.items()]
         local_readme = TREE.parent / "local_manifests/README.md"
         if local_readme.is_file():
-            paths.append((local_readme, ["4.14.357.revanta.2026.12.30", release]))
+            paths.append((local_readme, [standalone, release]))
         for path, tokens in paths:
             text = path.read_text()
-            self.assertNotIn(legacy, text, path)
+            self.assertNotIn("revanta.2026.12.30", text, path)
             for token in tokens:
                 self.assertIn(token, text, path)
 

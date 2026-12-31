@@ -97,10 +97,12 @@ class BoardRuntime(unittest.TestCase):
             self.assertEqual(node['DefaultIndex'], len(values) - 1)
             if name != 'SchedTuneBoost':
                 self.assertIn(f'    write {path} {floor}', rc)
-        self.assertEqual(nodes['SchedTuneBoost']['Values'], ['30', '20', '15', '10', '0'])
+        self.assertEqual(nodes['SchedTuneBoost']['Values'], ['30', '20', '15', '10', '1', '0'])
+        self.assertIs(nodes['SchedTuneBoost']['ResetOnInit'], True)
         boosts = [a for a in config['Actions'] if a['PowerHint'] != 'DOUBLE_TAP_TO_WAKE']
         self.assertEqual({a['PowerHint'] for a in boosts},
-                         {'INTERACTION', 'LAUNCH', 'EXPENSIVE_RENDERING', 'DISPLAY_UPDATE_IMMINENT'})
+                         {'INTERACTION', 'INTERACTION_PLACEMENT', 'LAUNCH',
+                          'EXPENSIVE_RENDERING', 'DISPLAY_UPDATE_IMMINENT'})
         for action in boosts:
             self.assertIn(action['Node'], limits)
             node = nodes[action['Node']]
@@ -152,7 +154,7 @@ class BoardRuntime(unittest.TestCase):
                     (POWER / 'init.j706f.power.rc').read_text().splitlines()]
         writes = {}
         for row in filter(None, commands):
-            self.assertIn(row[0], ('on', 'write', 'setprop', 'swapon_all', 'chown', 'chmod'))
+            self.assertIn(row[0], ('on', 'write', 'setprop', 'chown', 'chmod'))
             if row[0] == 'write':
                 _, path, value = row
                 self.assertFalse(path.startswith('/dev/block/'))
@@ -162,14 +164,14 @@ class BoardRuntime(unittest.TestCase):
         self.assertNotIn('/sys/devices/system/cpu/cpu0/core_ctl/is_big_cluster', writes)
         self.assertNotIn('/dev/stune/system-background/schedtune.colocate', writes)
         self.assertNotIn('lpm_levels.sleep_disabled=1', (ROOT / 'BoardConfig.mk').read_text())
-        self.assertEqual(writes['/proc/sys/vm/watermark_scale_factor'], '10')
+        self.assertEqual(writes['/proc/sys/vm/watermark_scale_factor'], '30')
         for cpu in (0, 6):
             policy = f'/sys/devices/system/cpu/cpufreq/policy{cpu}/'
             self.assertEqual(writes[policy + 'schedutil/up_rate_limit_us'], '500')
             self.assertEqual(writes[policy + 'schedutil/down_rate_limit_us'], '20000')
         self.assertEqual(writes['/proc/sys/kernel/sched_little_cluster_coloc_fmin_khz'], '576000')
         boost = '/sys/module/cpu_boost/parameters/'
-        self.assertEqual(writes[boost + 'input_boost_freq'], '0:1248000 6:1209600')
+        self.assertEqual(writes[boost + 'input_boost_freq'], '0:1248000 6:1555200')
         self.assertEqual(writes[boost + 'input_boost_ms'], '60')
         self.assertEqual(writes['/dev/cpuset/foreground/cpus'], '0-7')
         self.assertEqual(writes['/dev/cpuset/background/cpus'], '0-3')
@@ -177,10 +179,54 @@ class BoardRuntime(unittest.TestCase):
             self.assertEqual(writes[f'/dev/stune/{group}/schedtune.prefer_idle'], '1')
         self.assertEqual(writes['/proc/sys/vm/swappiness'], '100')
         self.assertEqual(writes['/sys/block/sda/queue/read_ahead_kb'], '512')
-        self.assertEqual(commands.count(['swapon_all', '/vendor/etc/fstab.qcom']), 1)
         mounts = (ROOT / 'rootdir/etc/fstab.qcom').read_text().splitlines()
         self.assertIn(['/dev/block/zram0', 'none', 'swap', 'defaults', 'zramsize=50%'],
                       [line.split() for line in mounts])
+        swaps = {}
+        current = None
+        for line in (POWER / 'init.j706f.swap.rc').read_text().splitlines():
+            line = line.partition('#')[0].strip()
+            if not line:
+                continue
+            if line.startswith('on '):
+                current = line
+                self.assertNotIn(current, swaps)
+                swaps[current] = []
+            else:
+                self.assertIsNotNone(current)
+                swaps[current].append(shlex.split(line))
+        expected_swaps = {
+            'on boot && property:persist.sys.j706f.zram_gb=""':
+                '/system_ext/etc/fstab.j706f.zram_6g',
+            'on boot && property:persist.sys.j706f.zram_gb=3': '/vendor/etc/fstab.qcom',
+            'on boot && property:persist.sys.j706f.zram_gb=2':
+                '/system_ext/etc/fstab.j706f.zram_2g',
+            'on boot && property:persist.sys.j706f.zram_gb=4':
+                '/system_ext/etc/fstab.j706f.zram_4g',
+            'on boot && property:persist.sys.j706f.zram_gb=6':
+                '/system_ext/etc/fstab.j706f.zram_6g',
+            'on boot && property:persist.sys.j706f.zram_gb=12':
+                '/system_ext/etc/fstab.j706f.zram_12g',
+        }
+        self.assertEqual(swaps, {
+            trigger: [['write', '/sys/block/zram0/comp_algorithm', 'lz4'],
+                      ['swapon_all', target]]
+            for trigger, target in expected_swaps.items()
+        })
+        self.assertNotIn('on boot && property:persist.sys.j706f.zram_gb=0', swaps)
+        for suffix, size in (('2g', 2147483648), ('4g', 4294967296), ('6g', 6442450944),
+                             ('12g', 12884901888)):
+            path = POWER / f'fstab.j706f.zram_{suffix}'
+            rows = [line.split() for line in path.read_text().splitlines()
+                    if line.partition('#')[0].strip()]
+            self.assertEqual(rows, [['/dev/block/zram0', 'none', 'swap', 'defaults',
+                                     f'zramsize={size},max_comp_streams=8']])
+            source = f'$(LOCAL_PATH)/configs/power/{path.name}'
+            target = f'$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/{path.name}'
+            self.assertEqual((ROOT / 'device.mk').read_text().split().count(f'{source}:{target}'), 1)
+        swap_rc = ('$(LOCAL_PATH)/configs/power/init.j706f.swap.rc:'
+                   '$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.j706f.swap.rc')
+        self.assertEqual((ROOT / 'device.mk').read_text().split().count(swap_rc), 1)
         bus = '/sys/class/devfreq/soc:qcom,'
         for name, interval in (('cpu-cpu-llcc-bw', '50'), ('cpu-llcc-ddr-bw', '40')):
             self.assertEqual(writes[bus + name + '/governor'], 'bw_hwmon')

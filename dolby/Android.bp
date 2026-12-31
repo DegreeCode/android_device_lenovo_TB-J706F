@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 android_app {
-    name: "J706FDolby",
-    srcs: ["src/**/*.java"],
+    name: "RevantaDolby",
+    srcs: ["src/**/*.kt"],
+    static_libs: [
+        "SettingsLibCollapsingToolbarBaseActivity",
+        "SettingsLibMainSwitchPreference",
+        "SettingsLibSelectorWithWidgetPreference",
+        "SettingsLibSettingsTheme",
+        "SettingsLibSliderPreference",
+        "androidx.preference_preference",
+    ],
     platform_apis: true,
     certificate: "platform",
     system_ext_specific: true,

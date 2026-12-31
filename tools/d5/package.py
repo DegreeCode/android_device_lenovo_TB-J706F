@@ -123,6 +123,47 @@ def check_runtime_files(archive, names):
     return pins
 
 
+def dms_digest():
+    # Use the extractor's output pin even with Python's isolated (-I) mode.
+    source = Path(__file__).resolve().parents[2] / "configs/peripherals/row_elf.py"
+    spec = importlib.util.spec_from_file_location("row_elf", source)
+    edits = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(edits)
+    return edits.DMS_RESULT
+
+
+def dolby_pins(archive, names):
+    """Reject old vendor extractions, including an unmodified DMS plus both libraries."""
+    service = "VENDOR/lib64/libdlbdsservice.so"
+    foundation = "VENDOR/lib64/libstagefright_dms_legacy.so"
+    require({service, foundation} <= names, "Missing Dolby compatibility libraries")
+    digest = dms_digest()
+    require(hashlib.sha256(small(archive, service)).hexdigest() == digest,
+            "Stale Dolby service library, regenerate the ROW vendor tree")
+    library = small(archive, foundation)
+    require(library.startswith(b"\x7fELF\x02\x01") and library[18:20] == b"\xb7\0"
+            and b"libstagefright_dms_legacy.so\0" in library, "Invalid Dolby foundation library")
+    return {service: digest, foundation: hashlib.sha256(library).hexdigest()}
+
+
+def charge_policy_pins(archive, names):
+    """A disabled charger service requires the matching presence publisher."""
+    hal = "VENDOR/bin/hw/android.hardware.health-service.qti"
+    hal_rc = "VENDOR/etc/init/android.hardware.health-service.qti.rc"
+    rc = "VENDOR/etc/init/init.j706f.hvdcp.rc"
+    daemon = "VENDOR/bin/hvdcp_opti"
+    require({hal, hal_rc, rc, daemon} <= names, "Missing J706F charge policy component")
+    source = Path(__file__).resolve().parents[2] / "configs/power/init.j706f.hvdcp.rc"
+    require(small(archive, rc) == source.read_bytes(), "Stale J706F charge policy init")
+    normal_service = small(archive, hal_rc).split(b"\nservice ", 1)[0]
+    require(b"group system wakelock" in normal_service, "Stale QTI Health service init")
+    health = small(archive, hal)
+    require(b"vendor.j706f.hvdcp.present\0" in health and
+            b"/sys/class/power_supply/usb/present\0" in health,
+            "Missing J706F Health USB presence publisher")
+    return {name: hashlib.sha256(small(archive, name)).hexdigest() for name in (hal, hal_rc, rc, daemon)}
+
+
 def check_vendor_runtime(image, tools, pins):
     """Bind the staged inputs to the expanded ext4 image used for OTA comparison."""
     debugfs = (tools / "debugfs").resolve()
@@ -162,7 +203,12 @@ def exact(items, expected, message):
 DISPLAY_PROPERTIES = {
     "VENDOR": {"vendor.gralloc.disable_ubwc": "0", "vendor.display.disable_skip_validate": "0"},
     "SYSTEM": {"ro.surface_flinger.max_frame_buffer_acquired_buffers": "3",
-               "debug.sf.predict_hwc_composition_strategy": "1"},
+               "debug.sf.predict_hwc_composition_strategy": "1",
+               "debug.sf.use_phase_offsets_as_durations": "false",
+               "ro.surface_flinger.vsync_event_phase_offset_ns": "1000000",
+               "ro.surface_flinger.vsync_sf_event_phase_offset_ns": "3000000",
+               "debug.sf.early_phase_offset_ns": "1000000",
+               "debug.sf.early_gl_phase_offset_ns": "1000000"},
 }
 
 
@@ -687,13 +733,18 @@ def main():
         system = target_metadata(archive, names)
         vintf = check_vintf(args.target_files, tools, args.top, target_hash)
         checked_files = check_runtime_files(archive, names)
+        dolby_files = dolby_pins(archive, names)
+        charge_files = charge_policy_pins(archive, names)
         boot_files = boot_control_pins(archive)
         images = target_images(archive, names, tools,
                                avbtool=avbtool,
-                               partition_report=args.partition_report, runtime_files=checked_files | boot_files)
+                               partition_report=args.partition_report,
+                               runtime_files=checked_files | boot_files | dolby_files | charge_files)
     summary = {"device": DEVICE, "model": MODEL, "target_files_sha256": target_hash,
                "vintf": vintf, "images": images, "scope": "target-files-only", "ota": None,
                "matched_report_hashes": None, "row_runtime_files_verified": len(checked_files),
+               "dolby_files_verified": len(dolby_files),
+               "charge_policy_files_verified": len(charge_files),
                "boot_control_files_verified": len(boot_files)}
     if system["ro.build.type"] == "user":
         require(args.boot_report and args.partition_report, "Release verification requires both reports")

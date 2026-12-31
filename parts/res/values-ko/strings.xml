@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="app_name">메모리 및 음량 설정</string>
+    <string name="ram_title">램 확장 (스왑)</string>
+    <string name="ram_heading">스왑 크기</string>
+    <string name="ram_active">활성 스왑: %2$s 중 %1$s 사용</string>
+    <string name="ram_active_off">활성 스왑: 꺼짐</string>
+    <string name="ram_active_unknown">활성 스왑: 정보 없음</string>
+    <string name="ram_pending">다음 부팅: %1$s</string>
+    <string-array name="ram_options">
+        <item>사용 안 함 (0GB)</item>
+        <item>2GB</item>
+        <item>3GB</item>
+        <item>4GB</item>
+        <item>6GB (기본값)</item>
+        <item>12GB</item>
+    </string-array>
+    <string name="volume_title">소리 단계 세분화</string>
+    <string name="vol_presets_heading">빠른 프리셋</string>
+    <string-array name="vol_presets">
+        <item>기본값</item>
+        <item>세밀하게 2배</item>
+        <item>초세밀</item>
+    </string-array>
+    <string name="vol_streams_heading">소리 스트림</string>
+    <string name="vol_music">미디어</string>
+    <string name="vol_alarm">알람</string>
+    <string name="vol_ring">벨소리</string>
+    <string name="vol_notification">알림</string>
+    <string name="vol_voice_call">통화 음성</string>
+    <string name="vol_system">시스템</string>
+    <string name="vol_max">현재 시스템 최대: %1$d</string>
+    <string name="vol_option">%1$d단계</string>
+    <string name="reboot_title">재부팅 필요</string>
+    <string name="reboot_message">새 설정을 적용하려면 지금 재부팅하시겠습니까?</string>
+    <string name="reboot_now">재부팅</string>
+    <string name="reboot_note">변경 사항은 재부팅 후 적용됩니다.</string>
+    <string name="setting_save_failed">설정을 저장하지 못했습니다. 현재 값을 확인하고 다시 시도해 주세요.</string>
+</resources>

@@ -2,9 +2,20 @@
 
 on post-fs-data
     mkdir /data/vendor/hvdcp_opti 0700 system system
+    setprop vendor.j706f.hvdcp.ready 1
 
 service vendor.hvdcp_opti /vendor/bin/hvdcp_opti
     class main
+    disabled
+    gentle_kill
     user system
     group system wakelock
     capabilities BLOCK_SUSPEND WAKE_ALARM
+
+# The normal Health loop publishes USBIN presence, including a cable
+# already attached at boot. Both properties are volatile.
+on property:vendor.j706f.hvdcp.ready=1 && property:vendor.j706f.hvdcp.present=1
+    start vendor.hvdcp_opti
+
+on property:vendor.j706f.hvdcp.present=0
+    stop vendor.hvdcp_opti

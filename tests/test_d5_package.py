@@ -66,7 +66,12 @@ def synthetic_target():
     data["VENDOR/etc/build.prop"] += ("vendor.gralloc.disable_ubwc=0\n"
                                       "vendor.display.disable_skip_validate=0\n")
     data["SYSTEM/build.prop"] += ("ro.surface_flinger.max_frame_buffer_acquired_buffers=3\n"
-                                  "debug.sf.predict_hwc_composition_strategy=1\n")
+                                  "debug.sf.predict_hwc_composition_strategy=1\n"
+                                  "debug.sf.use_phase_offsets_as_durations=false\n"
+                                  "ro.surface_flinger.vsync_event_phase_offset_ns=1000000\n"
+                                  "ro.surface_flinger.vsync_sf_event_phase_offset_ns=3000000\n"
+                                  "debug.sf.early_phase_offset_ns=1000000\n"
+                                  "debug.sf.early_gl_phase_offset_ns=1000000\n")
     for p in pkg.CAPACITY:
         data[f"IMAGES/{p}.img"] = p.encode().ljust(4096, b"\0")
     return data
@@ -172,6 +177,51 @@ class PackageTest(unittest.TestCase):
                     check()
                 data[name] = original
 
+    def test_dolby_vendor_requires_regenerated_client_and_legacy_foundation(self):
+        service = "VENDOR/lib64/libdlbdsservice.so"
+        library = "VENDOR/lib64/libstagefright_dms_legacy.so"
+        files = {service: b"fixed", library: b"\x7fELF\x02\x01" + bytes(12)
+                 + b"\xb7\0libstagefright_dms_legacy.so\0"}
+        digests = {path: hashlib.sha256(data).hexdigest() for path, data in files.items()}
+
+        def check(contents):
+            archive(self.target, contents)
+            with zipfile.ZipFile(self.target) as z:
+                return pkg.dolby_pins(z, pkg.unique_entries(z))
+
+        with self.assertRaisesRegex(pkg.InvalidPackage, "Stale Dolby"):
+            check(files)
+        with patch.object(pkg, "dms_digest", return_value=digests[service]):
+            self.assertEqual(check(files), digests)
+            for missing in files:
+                with self.assertRaisesRegex(pkg.InvalidPackage, "Missing Dolby"):
+                    check({p: v for p, v in files.items() if p != missing})
+            with self.assertRaisesRegex(pkg.InvalidPackage, "Invalid Dolby"):
+                check({**files, library: files[library].replace(b"dms_legacy", b"foundation")})
+
+    def test_hvdcp_service_and_health_publisher_must_ship_together(self):
+        hal = "VENDOR/bin/hw/android.hardware.health-service.qti"
+        hal_rc = "VENDOR/etc/init/android.hardware.health-service.qti.rc"
+        rc = "VENDOR/etc/init/init.j706f.hvdcp.rc"
+        daemon = "VENDOR/bin/hvdcp_opti"
+        files = {hal: b"/sys/class/power_supply/usb/present\0vendor.j706f.hvdcp.present\0",
+                 hal_rc: b"service vendor.health-default /vendor/bin/hw/android.hardware.health-service.qti\n"
+                         b"    group system wakelock\n",
+                 rc: (TREE / "configs/power/init.j706f.hvdcp.rc").read_bytes(), daemon: b"charger"}
+
+        def check(entries):
+            archive(self.target, entries)
+            with zipfile.ZipFile(self.target) as z:
+                return pkg.charge_policy_pins(z, pkg.unique_entries(z))
+
+        self.assertEqual(check(files), {k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
+        for name in files:
+            with self.subTest(missing=name), self.assertRaises(pkg.InvalidPackage):
+                check({k: v for k, v in files.items() if k != name})
+        for name in (rc, hal, hal_rc):
+            with self.subTest(stale=name), self.assertRaises(pkg.InvalidPackage):
+                check({**files, name: b"old"})
+
     def test_boot_control_files_bound_to_vendor(self):
         files = {
             "VENDOR/bin/hw/android.hardware.boot-service.qti":
@@ -217,7 +267,7 @@ class PackageTest(unittest.TestCase):
         for partition, props in pkg.DISPLAY_PROPERTIES.items():
             path = "SYSTEM/build.prop" if partition == "SYSTEM" else "VENDOR/etc/build.prop"
             for key, value in props.items():
-                stale = {"0": "1", "1": "0", "3": "2"}[value]
+                stale = {"0": "1", "3": "2", "false": "true", "3000000": "1000000"}.get(value, "0")
                 for replacement in ("", f"{key}={stale}"):
                     with self.subTest(key=key, replacement=replacement), patch.dict(
                             self.data, {path: self.data[path].replace(f"{key}={value}", replacement)}):
@@ -235,6 +285,25 @@ class PackageTest(unittest.TestCase):
             for name, value in expected.items():
                 matches = [prop for row in assignments for prop in row if prop.startswith(name + "=")]
                 self.assertEqual(matches, [f"{name}={value}"])
+
+    def test_60hz_app_and_compositor_budgets(self):
+        # Android 17 PhaseOffsets moves the app deadline with the SF phase.
+        # The app wakes at present minus both budgets, including on GPU frames.
+        props = pkg.DISPLAY_PROPERTIES["SYSTEM"]
+        self.assertEqual(props["debug.sf.use_phase_offsets_as_durations"], "false")
+        period = 1_000_000_000 // 60
+        app = int(props["ro.surface_flinger.vsync_event_phase_offset_ns"])
+        for key, extra in (("ro.surface_flinger.vsync_sf_event_phase_offset_ns", 2_000_000),
+                           ("debug.sf.early_phase_offset_ns", 0),
+                           ("debug.sf.early_gl_phase_offset_ns", 0)):
+            with self.subTest(phase=key):
+                sf = int(props[key])
+                self.assertLessEqual(app, sf)  # Avoid wrapping to another refresh period.
+                app_time = period + sf - app
+                sf_time = period - sf
+                self.assertEqual(app_time, period + extra)
+                self.assertEqual(sf_time, 15_666_666 - extra)
+                self.assertEqual(app_time + sf_time, 32_333_332)
 
     def test_runtime_files_in_ext4(self):
         tools = [shutil.which(tool, path="/usr/sbin:/sbin:/usr/bin:/bin")

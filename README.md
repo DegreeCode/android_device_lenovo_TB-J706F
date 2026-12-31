@@ -28,15 +28,15 @@ relock with modified images installed. Expect data loss on relocking.
 Use the paired revisions from
 [J706F.xml](https://github.com/DegreeCode/android_local_manifests_TB-J706F/blob/next/J706F.xml).
 The device tree lives at `device/lenovo/J706F`. The kernel source at
-`kernel/lenovo/sm6150` is Revanta `4.14.357.revanta.2026.12.30`.
+`kernel/lenovo/sm6150` is Revanta `4.14.357.revanta.2026.12.31`.
 The ROM uses the release string
-`4.14.357-revanta.2026.12.30` for checkvintf and adds XZ decompression
+`4.14.357-revanta.2026.12.31` for checkvintf and adds XZ decompression
 for the ROW boot and recovery ramdisks. Keep `CONFIG_PSTORE_PMSG=y`
 alongside production ramoops for persistent userspace logs.
 Use a clean output directory when changing kernel profiles. Build all
 44 signed modules with this kernel. Modules from stock ROW, ZUI or the standalone release are incompatible.
 
-Install the [kernel build prerequisites](https://github.com/DegreeCode/android_kernel_lenovo_TB-J706F/blob/4.14.357.revanta.2026.12.30/scripts/tb-j706f/PHASE4.md)
+Install the [kernel build prerequisites](https://github.com/DegreeCode/android_kernel_lenovo_TB-J706F/blob/4.14.357.revanta.2026.12.31/scripts/tb-j706f/PHASE4.md)
 including `libdeflate-gzip` and dtc 1.7.2. The packaging rule uses
 the kernel tree's Phase 4 compressor when the standard gzip stream
 exceeds the 16,744,448 bytes available before the ramdisk. Both boot
@@ -74,9 +74,20 @@ record locally. It validates all four words before loading CAL_R and checks
 the mixer readback. It never substitutes a calibration or enables the
 amplifiers. All four amplifiers keep ASPRX1 on slot 0 (left) and ASPRX2 on
 slot 1 (right), matching the ROW mixer defaults; DSP1X CH_BAL selects right
-on channels 1 and 3 and left on 2 and 4 at startup (preserving any live
-rotation balance on boot-completed reruns), while the audio HAL updates
-CH_BAL dynamically across all four orientations.
+on channels 1 and 3 and left on 2 and 4 at startup. At boot completion
+the helper verifies both slots and preserves every complete rotation
+mask. The audio HAL reads all four controls before changing orientation
+and attempts to restore a previous valid route if a channel fails
+readback. This does not change amplifier gain or factory calibration.
+
+The normal QTI Health event loop reports physical USB input to init.
+It starts `vendor.hvdcp_opti` for an attached cable, including an already
+powered boot, and confirms three seconds of absence before stopping it.
+This keeps charge policy alive through short PD resets and charge holds.
+The health service checks for orphaned charging wake locks only after
+init reports the process stopped and USB input remains absent. Apply
+the updated `gauge.patch` and device init and SELinux changes together.
+The target-files verifier checks the publisher and consumer in vendor.
 
 Battery protection is off by default. Setting
 `persist.vendor.j706f.battery.protect=1` starts the board service. It
@@ -110,6 +121,96 @@ daemon, Bluetooth service and its dynamically loaded HALs. Build the
 Android host tool with `m debugfs`
 before running the check.
 
+### Device settings apps
+
+Both Kotlin apps use the same SettingsLib toolbar and Expressive preference
+theme as LineageOS Settings. Apply `revanta_settings.patch` in the pinned
+Settings project via the platform preflight. It places both audio entries
+in their own category and RAM expansion under Advanced on the system page.
+Run `m Settings RevantaDolby RevantaTuning` to check the three modules.
+Host tests for the effect protocol and tuning
+helpers need `kotlinc`, `javac` and `java` on the path.
+
+| Module | Package | Settings pages |
+| --- | --- | --- |
+| RevantaDolby | `io.github.degreecode.revanta.dolby` | Sound → Dolby Atmos |
+| RevantaTuning | `io.github.degreecode.revanta.tuning` | System → RAM expansion, Sound → Volume steps |
+
+The new package names change the identity of each app. After an upgrade,
+check the Dolby profile and add the Dolby quick settings tile again if it
+is missing. The app does not copy the former package's private preferences.
+RAM and volume selections retain their existing system property and
+Settings.System keys. RAM expansion defaults to 6 GiB of LZ4 ZRAM and
+offers up to 12 GiB. Restart to apply a new size or new volume steps.
+
+The Custom Dolby profile includes a 20-band graphic equalizer using the
+stock DAX center frequencies from 47 Hz to 19,688 Hz. The slider range
+follows the [AOSPA client convention](https://github.com/PixelOS-AOSP/android_packages_apps_DolbyAtmos/blob/cb766d3688ed97eb14362699c239bbade33f3502/src/co/aospa/dolby/geq/ui/BandGainSlider.kt#L29-L45).
+After each edit the app reads back the complete curve before storing it.
+Resetting the equalizer sets all gains to zero and preserves other effects.
+If an output has no readable curve, the UI offers a retry.
+
+### Dolby compatibility
+
+The ROW service embeds the Android 11 `AHandler` as the first 88 bytes of
+its 112-byte event handler. Android 17 uses offset 96 for a diagnostic
+mutex, where ROW stores its manager pointer. Sending the first message
+can leave the Dolby worker repeatedly waiting on the wrong object.
+
+Apply `dms_foundation.patch` through the local manifest and regenerate
+the vendor tree. The extractor checks the original ROW hash and changes
+only the direct Stagefright dependency of `lib64/libdlbdsservice.so`.
+The private `libstagefright_dms_legacy.vendor` build retains the ROW
+handler layout. Other media services use the regular framework build.
+The package verifier checks both files against the expanded vendor image.
+
+The platform-signed Dolby application owns one global effect for the
+unlocked foreground user. It reconciles the DAP flag with the Android
+engine on process and audio server startup and when playback begins.
+The process stays resident, including when the UI is closed. Turning
+the effect off releases its handle. No recurring timer or wake lock is
+needed. Check the active output in `dumpsys media.audio_flinger` during
+playback as well as the state displayed by Settings.
+
+After boot, check the idle worker before and after toggling Dolby and
+changing profiles during playback. Verify the saved profile after a
+reboot and check that the worker sleeps again after playback stops.
+
+### Power and display checks
+
+This board lacks the display idle notification nodes used by the Lineage
+power HAL. Its [timed interaction handler](https://github.com/LineageOS/android_hardware_lineage_interfaces/blob/lineage-24.0/power-libperfmgr/aidl/InteractionHandler.cpp)
+overrides JSON durations. Keep the vendor properties in `power.mk` in sync
+with the interaction policy. Trace the CPU frequency limits after a single
+swipe as well as during a continuous scroll. A physical touch also uses the
+kernel's separate 60 ms boost.
+
+The matching Lineage power HAL patch requests `INTERACTION_PLACEMENT` for
+interactions longer than the 240 ms initial boost. The two hints start
+together. The higher-priority interaction keeps the initial 1,248 MHz
+and 1,209.6 MHz limits. When it expires, the remaining hint holds the
+efficiency cluster at a minimum of 768 MHz for composition and the
+performance cluster at a minimum of 806.4 MHz for rendering. It keeps
+the top-app schedtune boost at 1. The total window is capped at 720 ms
+from the request, including the initial boost. Check that a tap has no
+extended window and that an isolated fling returns to 300 MHz minimum
+and zero boost. Check thermal limits, UI and RenderThread deadlines,
+SurfaceFlinger CPU time and display latency in the same trace.
+
+For standby baselines, measure with the screen off and wireless debugging
+off. If the host needs to remain connected, start a fresh ADB server with
+`ADB_TCP_KEEPALIVE_INTERVAL=30 adb start-server` before connecting. This
+applies to TCP connections made by that server and can delay detection of
+a lost connection. It does not reconfigure an already running server.
+Record the transport state and report both elapsed time and time asleep
+when comparing Wi-Fi wake counts.
+With a Wi-Fi client connected and the display non-interactive, the framework
+can release the ADB connect service's multicast lock. A second host may
+discover the tablet later. Check that both display wake and last-client
+disconnect restore discovery and record other active multicast locks.
+
+### Platform integration
+
 Set `MANIFEST_DIR` to the separate [local manifest checkout](https://github.com/DegreeCode/android_local_manifests_TB-J706F/tree/next).
 Its `J706F.xml` selects the paired Git revisions. Keep their Git metadata.
 Before lunch, check and apply the platform Git patches from the Android root.
@@ -126,6 +227,9 @@ The J706F configuration allows UBWC for eligible GPU client targets and
 enables HWC skip-validate and SurfaceFlinger composition prediction.
 It retains the CAF framebuffer queue depth of three. Explicit UBWC video
 formats still follow the mapper's format rules.
+At 60 Hz the steady SurfaceFlinger latch moves from 1 ms to 3 ms after
+vsync. The app wake phase and early transaction and GPU phases remain at
+1 ms. Check both app deadlines and compositor misses when retesting.
 
 Rerun the integration step even on a previously patched checkout.
 Rebuild both system and vendor, including `hwcomposer.qcom`. Changing
@@ -208,7 +312,7 @@ changes. Use a new directory for each report.
 ref="$PWD/out/j706f-reference"
 (
     export TOOLCHAIN_ROOT="$PWD/prebuilts/revanta/tools"
-    export REVANTA_YEAR=2026 REVANTA_MONTH=12 REVANTA_BUILD=27 RELEASE_SEP=-
+    export REVANTA_YEAR=2026 REVANTA_MONTH=12 REVANTA_BUILD=31 RELEASE_SEP=-
     export A17_STAGE=fcm7 DT_PROFILE=row WLAN_MODE=m AUDIO_MODE=m AMP_MODE=m
     export BOOT_AUDIT=n AUDIO_DIAG=n CFI_PERMISSIVE=n LOCKDEP_TEST=n
     "$kit/build.sh" --a17 "$ref" dtbs

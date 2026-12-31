@@ -69,7 +69,7 @@ class D5KernelTest(unittest.TestCase):
         result = subprocess.run(["make", "--no-print-directory", "-rR", "-f", "-"],
                                 cwd=self.root, input=fixture, capture_output=True, text=True, check=True)
         args = result.stdout.splitlines()
-        self.assertEqual(args.pop(0), "4.14.357-revanta.2026.12.30")
+        self.assertEqual(args.pop(0), "4.14.357-revanta.2026.12.31")
         split = args.index("HEADERS_INSTALL")
         values = dict(item.split("=", 1) for item in args[:split])
         headers = dict(item.split("=", 1) for item in args[split + 1:])
@@ -77,7 +77,7 @@ class D5KernelTest(unittest.TestCase):
             self.assertEqual(headers[key], values[key])
         values.update(headers)
         for key, value in {"LLVM_IAS": "1", "AR": "llvm-ar", "NM": "llvm-nm", "LD": "ld.lld",
-                           "CLANG_TRIPLE": "aarch64-linux-gnu-", "LOCALVERSION": "-revanta.2026.12.30",
+                           "CLANG_TRIPLE": "aarch64-linux-gnu-", "LOCALVERSION": "-revanta.2026.12.31",
                            "KBUILD_BUILD_USER": "builder", "KBUILD_BUILD_HOST": "j706f.local",
                            "BUILD_NUMBER": "", "DTC_EXT": "", "DTC_FLAGS": "-@ -H epapr"}.items():
             self.assertEqual(values[key], value)

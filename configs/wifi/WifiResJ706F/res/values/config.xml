@@ -6,4 +6,7 @@
     <bool name="config_wifi_softap_acs_supported">true</bool>
     <bool name="config_wifi_softap_ieee80211ac_supported">true</bool>
     <bool name="config_wifi_softap_sae_supported">true</bool>
+    <!-- Let the framework back off link polling only when stationary with
+         a strong signal. Keep its short interval and threshold monitoring. -->
+    <bool name="config_wifiAdjustPollRssiIntervalEnabled">true</bool>
 </resources>

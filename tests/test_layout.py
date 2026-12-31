@@ -202,6 +202,8 @@ class LayoutTest(unittest.TestCase):
         for xml in TREE.glob("overlay*/**/*.xml"):
             if xml == TREE / "overlay/frameworks/base/core/res/res/xml/power_profile.xml":
                 tag = "device"
+            elif xml == TREE / "overlay/frameworks/base/core/res/res/xml/irq_device_map.xml":
+                tag = "irq-device-map"
             elif xml == (TREE / "overlay-lineage/lineage-sdk/lineage/res/res/xml/"
                                 "profile_default.xml"):
                 tag = "profiles"

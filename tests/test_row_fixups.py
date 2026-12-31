@@ -22,6 +22,7 @@ class RowFixups(unittest.TestCase):
         lines = (TREE / "row-files.sha256").read_text().splitlines()
         pins = {name: sha for sha, name in (line.split() for line in lines)}
         self.assertEqual(row_elf.GOODIX, pins["vendor/lib64/libgoodixhwfingerprint.so"])
+        self.assertEqual(row_elf.DMS, pins["vendor/lib64/libdlbdsservice.so"])
         self.assertEqual(row_elf.FINGERPRINT_HAL, pins["vendor/lib64/hw/fingerprint.default.so"])
         self.assertEqual(row_elf.WIDEVINE, pins["vendor/lib64/libwvhidl.so"])
         self.assertEqual(row_elf.BOKEH, pins["vendor/lib64/libBokeh.so"])
@@ -74,6 +75,21 @@ class RowFixups(unittest.TestCase):
             bad[pos] ^= 1
             with patch.object(row_elf, "GOODIX", digest(bad)), self.assertRaisesRegex(ValueError, "DT_"):
                 row_elf.fix_goodix(bytes(bad))
+
+    def test_dms_replaces_only_direct_foundation_dependency(self):
+        data = bytearray(0x68A60)
+        old = b"libstagefright_foundation.so"
+        new = b"libstagefright_dms_legacy.so"
+        data[0x1744E:0x1744E + len(old)] = old
+        data[0x21000:0x21000 + len(old)] = old
+        struct.pack_into("<QQ", data, 0x68A40, 1, 0x1744E - 0x7FE4)
+        self.check_edit(row_elf, row_elf.fix_dms, "DMS", "DMS_RESULT",
+                        bytes(data), bytes(data).replace(old, new, 1))
+        for pos in (0x1744E, 0x68A40, 0x68A48):
+            bad = data.copy()
+            bad[pos] ^= 1
+            with patch.object(row_elf, "DMS", digest(bad)), self.assertRaisesRegex(ValueError, "DT_NEEDED"):
+                row_elf.fix_dms(bytes(bad))
 
     def test_widevine_replaces_only_direct_dependency(self):
         data = bytearray(0x1B6400)

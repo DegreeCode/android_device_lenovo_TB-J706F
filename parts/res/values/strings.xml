@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="app_name">Memory and volume</string>
+    <string name="ram_title">RAM expansion</string>
+    <string name="ram_heading">Swap size</string>
+    <string name="ram_active">Active swap: %1$s used of %2$s</string>
+    <string name="ram_active_off">Active swap: off</string>
+    <string name="ram_active_unknown">Active swap: unavailable</string>
+    <string name="ram_pending">Next boot: %1$s</string>
+    <string-array name="ram_options">
+        <item>Off (0 GB)</item>
+        <item>2 GB</item>
+        <item>3 GB</item>
+        <item>4 GB</item>
+        <item>6 GB (Default)</item>
+        <item>12 GB</item>
+    </string-array>
+    <string name="volume_title">Volume steps</string>
+    <string name="vol_presets_heading">Quick presets</string>
+    <string-array name="vol_presets">
+        <item>Default</item>
+        <item>Fine 2x</item>
+        <item>Ultra-fine</item>
+    </string-array>
+    <string name="vol_streams_heading">Volume streams</string>
+    <string name="vol_music">Media</string>
+    <string name="vol_alarm">Alarm</string>
+    <string name="vol_ring">Ringtone</string>
+    <string name="vol_notification">Notification</string>
+    <string name="vol_voice_call">Voice call</string>
+    <string name="vol_system">System</string>
+    <string name="vol_max">Current system max: %1$d</string>
+    <string name="vol_option">%1$d steps</string>
+    <string name="reboot_title">Reboot required</string>
+    <string name="reboot_message">Restart now to apply the new setting?</string>
+    <string name="reboot_now">Reboot</string>
+    <string name="reboot_note">Changes take effect after a reboot.</string>
+    <string name="setting_save_failed">Couldn’t save this setting. Check the current values and try again.</string>
+</resources>

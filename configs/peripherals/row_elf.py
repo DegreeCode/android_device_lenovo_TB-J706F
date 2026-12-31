@@ -5,6 +5,8 @@ import struct
 
 GOODIX = "542844b57113c4e585122e054366b12664ff4d7f096b8855ed8116db3e7b4349"
 GOODIX_RESULT = "279422151bd4a310fcc37e3db8fc8c8fd960eec7bce444b383ccd95e54b80e66"
+DMS = "9638c926f674e2900633c690968ebc252edf0d15004eb5a1f79a92b6a42ee933"
+DMS_RESULT = "1c5c462f6c34f290dc710324bb4bb1ef6e5c334d7a6c82c9c062c09b46beb785"
 FINGERPRINT_HAL = "fa83e20b5a386cab988a1d3222552a34901414c421a524de950f38fca8f0a150"
 FINGERPRINT_HAL_RESULT = "ede573a191fd08e83a7ba6d9f0fe291a6a67001f24739a474f078af0a9536efe"
 WIDEVINE = "5702f6f202c97b0480c7e3138b903d0a691c9afedfc0335ccff942c26c434640"
@@ -53,6 +55,18 @@ def fix_goodix(data):
     _DYN.pack_into(result, interface, _NEEDED, index + 3)
     result[binder:terminator] = result[binder + _DYN.size:terminator + _DYN.size]
     return _checked(bytes(result), GOODIX_RESULT)
+
+
+def fix_dms(data):
+    """Bind just the LP64 DMS event handler to its matching Stagefright ABI."""
+    _checked(data, DMS)
+    old = b"libstagefright_foundation.so"
+    new = b"libstagefright_dms_legacy.so"
+    strings = 0x7FE4
+    offset = strings + _needed(data, 0x68A40, strings, old)
+    if offset != 0x1744E or len(old) != len(new):
+        raise ValueError("Unexpected ROW DMS dependency layout")
+    return _checked(data[:offset] + new + data[offset + len(old):], DMS_RESULT)
 
 
 def fix_widevine(data):

@@ -425,12 +425,27 @@ class PeripheralRoutes(unittest.TestCase):
         properties = make_values(power / "power.mk", "PRODUCT_VENDOR_PROPERTIES")
         self.assertEqual([p for p in properties if p.startswith("persist.vendor.chg.max_volt_mv=")],
                          ["persist.vendor.chg.max_volt_mv=11000"])
+
+    def test_charge_policy_lifecycle(self):
+        power = ROOT / "configs/power"
+        contexts = commands(ROOT / "sepolicy/vendor/property_contexts")
+        for name in ("ready", "present"):
+            self.assertIn([f"vendor.j706f.hvdcp.{name}", f"u:object_r:vendor_j706f_hvdcp_{name}_prop:s0",
+                           "exact", "bool"], contexts)
+        self.assertIn(["init.svc.vendor.hvdcp_opti", "u:object_r:vendor_j706f_hvdcp_status_prop:s0",
+                       "exact", "string"], contexts)
         self.assertEqual(commands(power / "init.j706f.hvdcp.rc"), [
             ["on", "post-fs-data"],
             ["mkdir", "/data/vendor/hvdcp_opti", "0700", "system", "system"],
+            ["setprop", "vendor.j706f.hvdcp.ready", "1"],
             ["service", "vendor.hvdcp_opti", "/vendor/bin/hvdcp_opti"],
-            ["class", "main"], ["user", "system"], ["group", "system", "wakelock"],
+            ["class", "main"], ["disabled"], ["gentle_kill"],
+            ["user", "system"], ["group", "system", "wakelock"],
             ["capabilities", "BLOCK_SUSPEND", "WAKE_ALARM"],
+            ["on", "property:vendor.j706f.hvdcp.ready=1", "&&", "property:vendor.j706f.hvdcp.present=1"],
+            ["start", "vendor.hvdcp_opti"],
+            ["on", "property:vendor.j706f.hvdcp.present=0"],
+            ["stop", "vendor.hvdcp_opti"],
         ])
         persist, = [r for r in commands(ROOT / "rootdir/etc/fstab.qcom") if r[1] == "/mnt/vendor/persist"]
         self.assertEqual(persist[0], "/dev/block/by-name/persist")
@@ -452,6 +467,10 @@ class PeripheralRoutes(unittest.TestCase):
                 "allow hal_fingerprint_default tee_device:chr_file { getattr ioctl map open read write };",
                 "allow hal_fingerprint_default firmware_file:dir { getattr open read search };",
                 "allow hal_fingerprint_default firmware_file:file { getattr map open read };",
+                "allow hal_fingerprint_default self:netlink_socket create_socket_perms_no_ioctl;",
+                "allow hal_fingerprint_default uhid_device:chr_file rw_file_perms;",
+                "allow hal_fingerprint_default input_device:dir r_dir_perms;",
+                "allow hal_fingerprint_default input_device:chr_file rw_file_perms;",
             ],
             "drm_widevine": [
                 "allow vendor_hal_drm_widevine firmware_file:dir { getattr open read search };",
@@ -463,10 +482,18 @@ class PeripheralRoutes(unittest.TestCase):
                 "allow vendor_hvdcp vendor_data_file:dir search;",
                 "allow vendor_hvdcp vendor_j706f_hvdcp_data:dir rw_dir_perms;",
                 "allow vendor_hvdcp vendor_j706f_hvdcp_data:file create_file_perms;",
+                "vendor_internal_prop(vendor_j706f_hvdcp_ready_prop)",
+                "vendor_internal_prop(vendor_j706f_hvdcp_present_prop)",
+                "vendor_internal_prop(vendor_j706f_hvdcp_status_prop)",
+                "set_prop(vendor_init, vendor_j706f_hvdcp_ready_prop)",
+                "set_prop(hal_health_default, vendor_j706f_hvdcp_present_prop)",
+                "get_prop(hal_health_default, vendor_j706f_hvdcp_status_prop)",
             ],
         }
         for name, expected in rules.items():
             self.assertCountEqual([" ".join(r) for r in commands(policy / (name + ".te"))], expected)
+        self.assertIn("# Goodix HAL receives touch IRQs and display blank events over NETLINK_TEST (25).",
+                      (policy / "hal_fingerprint_default.te").read_text())
 
     def test_clearkey_manifest_and_modules(self):
         self.assert_hidl_fragment("security/drm_clearkey.xml", {
@@ -685,7 +712,7 @@ class PeripheralRoutes(unittest.TestCase):
         self.assertEqual(overlay.get(android + "isStatic"), "true")
         names = ("config_wifi5ghzSupport", "config_wifiSoftap5ghzSupported",
                  "config_wifi_softap_acs_supported", "config_wifi_softap_ieee80211ac_supported",
-                 "config_wifi_softap_sae_supported")
+                 "config_wifi_softap_sae_supported", "config_wifiAdjustPollRssiIntervalEnabled")
         entries = ET.parse(rro / "res/values/config.xml").getroot()
         self.assertCountEqual([(e.tag, e.get("name"), e.text) for e in entries],
                               [("bool", name, "true") for name in names])

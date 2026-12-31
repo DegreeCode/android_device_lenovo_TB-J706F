@@ -104,7 +104,7 @@ def verify_output(tree, pins):
 
 def fix_binaries(tree):
     from configs.peripherals.row_elf import (
-        fix_bokeh, fix_fingerprint_hal, fix_fnvfb, fix_goodix, fix_widevine,
+        fix_bokeh, fix_dms, fix_fingerprint_hal, fix_fnvfb, fix_goodix, fix_widevine,
     )
     from configs.power import hvdcp_storage
     from configs.wifi import ram_storage
@@ -112,6 +112,7 @@ def fix_binaries(tree):
     for name, transform in (
         ("vendor/bin/rmt_storage", ram_storage.redirect),
         ("vendor/bin/hvdcp_opti", hvdcp_storage.redirect),
+        ("vendor/lib64/libdlbdsservice.so", fix_dms),
         ("vendor/lib64/hw/fingerprint.default.so", fix_fingerprint_hal),
         ("vendor/lib64/libgoodixhwfingerprint.so", fix_goodix),
         ("vendor/lib64/libwvhidl.so", fix_widevine),

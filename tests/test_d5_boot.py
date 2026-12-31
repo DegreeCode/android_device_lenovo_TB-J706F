@@ -29,7 +29,7 @@ TABLE = (struct.pack(">8I", 0xD7B7AB1E, 1056 + 32 * 48, 32, 32, 32, 32, 4096, 0)
          + b"".join(struct.pack(">8I", 48, 1056 + i * 48, 0, 0, 0, 0, 0, 0) for i in range(32))
          + b"".join(FDT[:-1] + bytes([i]) for i in range(32)))
 KERNEL_RAW = (bytes(56) + b"ARM\x64" + bytes(4)
-              + b"Linux version 4.14.357-revanta.2026.12.30 (builder@j706f.local) "
+              + b"Linux version 4.14.357-revanta.2026.12.31 (builder@j706f.local) "
                 b"(Android (7284624, based on r416183b) clang version 12.0.5, "
                 b"LLD 12.0.5) #1 SMP PREEMPT\n")
 KERNEL = gzip.compress(KERNEL_RAW, mtime=0)

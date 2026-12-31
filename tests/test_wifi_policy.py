@@ -4,6 +4,7 @@ from pathlib import Path
 import importlib.util
 import re
 import unittest
+import xml.etree.ElementTree as ET
 
 DEVICE = Path(__file__).resolve().parents[1]
 POLICY = DEVICE / "sepolicy/vendor"
@@ -21,6 +22,14 @@ wifi = tool("wifi")
 
 
 class WifiPolicyTest(unittest.TestCase):
+    def test_wlan_wake_attribution(self):
+        path = DEVICE / "overlay/frameworks/base/core/res/res/xml/irq_device_map.xml"
+        mapping = ET.parse(path).getroot()
+        self.assertEqual(mapping.tag, "irq-device-map")
+        wake = mapping.findall("./device[@name='WLAN_CE_2']")
+        self.assertEqual(len(wake), 1)
+        self.assertEqual([s.text for s in wake[0].findall("subsystem")], ["Wifi"])
+
     def test_wifi_board_config(self):
         board = (DEVICE / "BoardConfig.mk").read_text()
         self.assertEqual(board.count("BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor"), 1)

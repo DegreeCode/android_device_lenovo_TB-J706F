@@ -38,7 +38,8 @@ on boot
     write /proc/sys/kernel/sched_little_cluster_coloc_fmin_khz 576000
     write /sys/devices/system/cpu/cpu6/sched_load_boost -6
     write /sys/devices/system/cpu/cpu7/sched_load_boost -6
-    write /sys/module/cpu_boost/parameters/input_boost_freq "0:1248000 6:1209600"
+    # Cover the first few frames without raising the steady CPU floor.
+    write /sys/module/cpu_boost/parameters/input_boost_freq "0:1248000 6:1555200"
     write /sys/module/cpu_boost/parameters/input_boost_ms 60
 
     write /dev/cpuset/top-app/cpus 0-7
@@ -54,9 +55,9 @@ on boot
     write /dev/stune/background/schedtune.colocate 0
 
     write /proc/irq/default_smp_affinity 3f
-    write /proc/sys/vm/watermark_scale_factor 10
+    # Give kswapd headroom for a 2560x1600 RGBA buffer before direct reclaim.
+    write /proc/sys/vm/watermark_scale_factor 30
     write /proc/sys/vm/swappiness 100
-    swapon_all /vendor/etc/fstab.qcom
     write /sys/block/sda/queue/read_ahead_kb 512
 
     # ROW bandwidth zones are in MB/s. Select the governor before its tunables.

@@ -3,20 +3,21 @@
     {
       "Name": "LittleMin",
       "Paths": ["/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq"],
-      "Values": ["1804800", "1708800", "1248000", "300000"],
-      "DefaultIndex": 3
+      "Values": ["1804800", "1708800", "1248000", "768000", "300000"],
+      "DefaultIndex": 4
     },
     {
       "Name": "BigMin",
       "Paths": ["/sys/devices/system/cpu/cpufreq/policy6/scaling_min_freq"],
-      "Values": ["2208000", "1939200", "1209600", "300000"],
-      "DefaultIndex": 3
+      "Values": ["2208000", "1939200", "1209600", "806400", "300000"],
+      "DefaultIndex": 4
     },
     {
       "Name": "SchedTuneBoost",
       "Paths": ["/dev/stune/top-app/schedtune.boost"],
-      "Values": ["30", "20", "15", "10", "0"],
-      "DefaultIndex": 4
+      "Values": ["30", "20", "15", "10", "1", "0"],
+      "DefaultIndex": 5,
+      "ResetOnInit": true
     },
     {
       "Name": "DoubleTapToWake",
@@ -27,9 +28,12 @@
     }
   ],
   "Actions": [
-    {"PowerHint": "INTERACTION", "Node": "LittleMin", "Duration": 250, "Value": "1248000"},
-    {"PowerHint": "INTERACTION", "Node": "BigMin", "Duration": 250, "Value": "1209600"},
-    {"PowerHint": "INTERACTION", "Node": "SchedTuneBoost", "Duration": 250, "Value": "15"},
+    {"PowerHint": "INTERACTION", "Node": "LittleMin", "Duration": 120, "Value": "1248000"},
+    {"PowerHint": "INTERACTION", "Node": "BigMin", "Duration": 120, "Value": "1209600"},
+    {"PowerHint": "INTERACTION", "Node": "SchedTuneBoost", "Duration": 150, "Value": "15"},
+    {"PowerHint": "INTERACTION_PLACEMENT", "Node": "LittleMin", "Duration": 720, "Value": "768000"},
+    {"PowerHint": "INTERACTION_PLACEMENT", "Node": "BigMin", "Duration": 720, "Value": "806400"},
+    {"PowerHint": "INTERACTION_PLACEMENT", "Node": "SchedTuneBoost", "Duration": 720, "Value": "1"},
     {"PowerHint": "LAUNCH", "Node": "LittleMin", "Duration": 600, "Value": "1804800"},
     {"PowerHint": "LAUNCH", "Node": "BigMin", "Duration": 600, "Value": "2208000"},
     {"PowerHint": "LAUNCH", "Node": "SchedTuneBoost", "Duration": 600, "Value": "30"},

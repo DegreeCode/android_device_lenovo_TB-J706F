@@ -56,6 +56,11 @@ PRODUCT_ENFORCE_RRO_TARGETS += *
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/fstab.qcom:$(TARGET_COPY_OUT_RAMDISK)/fstab.qcom \
     $(LOCAL_PATH)/rootdir/etc/fstab.qcom:$(TARGET_COPY_OUT_RAMDISK)/fstab.default \
+    $(LOCAL_PATH)/configs/power/init.j706f.swap.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.j706f.swap.rc \
+    $(LOCAL_PATH)/configs/power/fstab.j706f.zram_2g:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/fstab.j706f.zram_2g \
+    $(LOCAL_PATH)/configs/power/fstab.j706f.zram_4g:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/fstab.j706f.zram_4g \
+    $(LOCAL_PATH)/configs/power/fstab.j706f.zram_6g:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/fstab.j706f.zram_6g \
+    $(LOCAL_PATH)/configs/power/fstab.j706f.zram_12g:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/fstab.j706f.zram_12g \
     $(LOCAL_PATH)/configs/input/goodix_ts_pen.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/goodix_ts_pen.idc \
     $(LOCAL_PATH)/configs/input/goodix_ts.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/goodix_ts.idc \
     $(LOCAL_PATH)/configs/input/Vendor_17ef_Product_610b.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/Vendor_17ef_Product_610b.kl \
@@ -102,6 +107,8 @@ PRODUCT_VENDOR_PROPERTIES += \
     vendor.display.disable_skip_validate=0
 
 # Follow the SM8150 CAF framebuffer queue depth and composition policy.
+# At 60 Hz allow 2 ms more for app rendering before the normal SF latch.
+# Keep the app wakeup and the early transaction/GPU phases at 1 ms.
 PRODUCT_SYSTEM_PROPERTIES += \
     ro.surface_flinger.has_wide_color_display=true \
     ro.surface_flinger.has_HDR_display=true \
@@ -110,6 +117,11 @@ PRODUCT_SYSTEM_PROPERTIES += \
     ro.surface_flinger.protected_contents=true \
     ro.surface_flinger.max_frame_buffer_acquired_buffers=3 \
     debug.sf.predict_hwc_composition_strategy=1 \
+    debug.sf.use_phase_offsets_as_durations=false \
+    ro.surface_flinger.vsync_event_phase_offset_ns=1000000 \
+    ro.surface_flinger.vsync_sf_event_phase_offset_ns=3000000 \
+    debug.sf.early_phase_offset_ns=1000000 \
+    debug.sf.early_gl_phase_offset_ns=1000000 \
     ro.hwui.texture_cache_size=72 \
     ro.hwui.layer_cache_size=48 \
     ro.hwui.r_buffer_cache_size=8 \
@@ -134,5 +146,6 @@ $(call inherit-product, device/lenovo/J706F/configs/power/power.mk)
 $(call inherit-product, device/lenovo/J706F/configs/wifi/wifi.mk)
 $(call inherit-product, device/lenovo/J706F/configs/audio/audio.mk)
 PRODUCT_PACKAGES += j706f-speaker j706f-registry j706f-radio-stage j706f-radio-ready j706f-battery-protect
+PRODUCT_PACKAGES += RevantaTuning
 $(call inherit-product, device/lenovo/J706F/configs/peripherals/peripherals.mk)
 $(call inherit-product, vendor/lenovo/J706F/J706F-vendor.mk)

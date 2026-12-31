@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<irq-device-map>
+    <!-- WCN3990 WMI wake interrupt. Match its driver name, not the IRQ number. -->
+    <device name="WLAN_CE_2">
+        <subsystem>Wifi</subsystem>
+    </device>
+</irq-device-map>
