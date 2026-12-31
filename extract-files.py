@@ -13,6 +13,7 @@ import tempfile
 DEVICE = Path(__file__).resolve().parent
 WLAN_INI = "vendor/etc/wifi/WCNSS_qcom_cfg.ini"
 WLAN_RESULT = "a70c12ea198b1783d42f378141160b9fb0bb2d2f70994b1cd104c1b313c8c0af"
+WLAN_POWER_RESULT = "a8913d2d88cdf9d22adc8e5e2b59193cf19583f0116e96b0302ada37a9db31d9"
 GPS_CONF = "vendor/etc/gps.conf"
 GPS_RESULT = "84cf7a32f6c80ebd6127e89e39edae52e8225bc9117b785706fbc5e25283e089"
 IZAT_CONF = "vendor/etc/izat.conf"
@@ -79,7 +80,7 @@ def verify_output(tree, pins):
                 raise ValueError(f"Unexpected S630601 file {name}")
 
     from configs.peripherals.row_gnss import sanitize_gps, sanitize_izat
-    from configs.wifi.row_ini import sanitize
+    from configs.wifi.row_ini import sanitize, tune_power_save
 
     # Check all filtered hashes before replacing any of the verified inputs.
     filtered = {}
@@ -92,6 +93,10 @@ def verify_output(tree, pins):
             content = transform((tree / name).read_bytes())
             if hashlib.sha256(content).hexdigest() != expected:
                 raise ValueError(f"Unexpected filtered ROW configuration {name}")
+            if name == WLAN_INI:
+                content = tune_power_save(content)
+                if hashlib.sha256(content).hexdigest() != WLAN_POWER_RESULT:
+                    raise ValueError("Unexpected tuned ROW WLAN configuration")
             filtered[name] = content
     for name, content in filtered.items():
         (tree / name).write_bytes(content)

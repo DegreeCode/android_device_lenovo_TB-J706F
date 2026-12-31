@@ -2,6 +2,9 @@
 
 firmware_directories /vendor/firmware_mnt/image/
 
+# Match the UFS partition link before init creates the bootdevice alias.
+/dev/block/platform/soc/1d84000.ufshc/by-name/frp 0660 system system
+
 # ROW device nodes. The platform handles /dev/input/* and /dev/snd/*.
 /dev/wlan                 0660    wifi      wifi
 /dev/btpower              0660    bluetooth system

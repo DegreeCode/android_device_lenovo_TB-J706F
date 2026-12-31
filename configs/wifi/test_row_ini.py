@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from row_ini import sanitize
+from row_ini import sanitize, tune_power_save
 
 
 class RowIniTest(unittest.TestCase):
@@ -33,6 +33,26 @@ class RowIniTest(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 sanitize(b"\n".join(rows + [self.control]))
+
+    def test_power_settings_precede_end_without_duplicates(self):
+        for nl in (b"\n", b"\r\n"):
+            before = [b"# gEnableWoW=0", self.control, b"gEnableGreenAp=0 # AP"]
+            after = [b"END", b"", b"# footer"]
+            clean = sanitize(nl.join(self.rows + before + after))
+            expected = before[:2] + [
+                b"gEnableGreenAp=1 # AP", b"gEnableModulatedDTIM=3",
+                b"enable_mod_dtim_on_system_suspend=1", b"gEnableWoW=3",
+                b"gActiveModeOffload=1",
+            ] + after
+            self.assertEqual(tune_power_save(clean), nl.join(expected))
+
+    def test_rejects_ambiguous_power_save_layout(self):
+        green = b"gEnableGreenAp=0\n"
+        for data in (green, b"END", b"END\n" + green, green * 2 + b"END",
+                     green + b"END\nEND", b"gEnableGreenAp=1\nEND",
+                     green + b"  gEnableWoW = 0\nEND"):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                tune_power_save(data)
 
     def test_requires_one_control(self):
         for control in ([], [self.control] * 2, [b"gEnableMacAddrSpoof="]):

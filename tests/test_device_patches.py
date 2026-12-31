@@ -35,6 +35,17 @@ class DevicePatches(unittest.TestCase):
         self.assertEqual(ignored.get("translatable"), "false")
         self.assertEqual([item.text for item in ignored.findall("item")], ["3"])
 
+    def test_systemui_tof_proximity_hysteresis(self):
+        root = ET.parse(TREE / "overlay/frameworks/base/packages/SystemUI/res/values/config.xml")
+        sensor = root.find("string[@name='proximity_sensor_type']")
+        self.assertEqual(sensor.text, "android.sensor.proximity")
+        self.assertEqual(sensor.get("translatable"), "false")
+        for suffix, cm in (("", 5.0), ("_latch", 8.0)):
+            item = root.find(f"item[@name='proximity_sensor_threshold{suffix}']")
+            self.assertEqual((item.get("format"), item.get("type"), item.get("translatable")),
+                             ("float", "dimen", "false"))
+            self.assertEqual(float(item.text), cm)
+
     def test_systemui_keyguard_avatar_dimens(self):
         for folder in ("values", "values-sw600dp"):
             path = (TREE / "overlay/frameworks/base/packages/SystemUI/res" / folder
@@ -86,14 +97,13 @@ class DevicePatches(unittest.TestCase):
         self.assertIn("android.hardware.touchscreen.multitouch.jazzhand", features)
 
     def test_input_idc_hwui_cache_and_expensive_rendering(self):
-        idc = [line.strip() for line in
-               (TREE / "configs/input/goodix_ts.idc").read_text().splitlines()]
-        self.assertIn("touch.deviceType = touchScreen", idc)
-        self.assertIn("touch.orientationAware = 1", idc)
         copies = make_values(TREE / "device.mk", "PRODUCT_COPY_FILES")
-        self.assertEqual(
-            copies.count("device/lenovo/J706F/configs/input/goodix_ts.idc:"
-                         "vendor/usr/idc/goodix_ts.idc"), 1)
+        for name in ("goodix_ts.idc", "goodix_ts_pen.idc"):
+            props = (TREE / "configs/input" / name).read_text().splitlines()
+            self.assertIn("touch.deviceType = touchScreen", props)
+            self.assertIn("touch.orientationAware = 1", props)
+            copy = f"device/lenovo/J706F/configs/input/{name}:vendor/usr/idc/{name}"
+            self.assertEqual(copies.count(copy), 1)
         system_props = make_values(TREE / "device.mk", "PRODUCT_SYSTEM_PROPERTIES")
         for name, value in (
                 ("ro.hwui.texture_cache_size", "72"),
@@ -277,20 +287,26 @@ class DevicePatches(unittest.TestCase):
         config = json.loads((TREE / "configs/power/powerhint.json").read_text())
         nodes = {node["Name"]: node for node in config["Nodes"]}
         self.assertEqual(nodes["LittleMin"]["Values"],
-                         ["1804800", "1708800", "1248000", "576000"])
+                         ["1804800", "1708800", "1248000", "300000"])
         self.assertEqual(nodes["BigMin"]["Values"],
-                         ["2208000", "1939200", "1209600", "768000"])
+                         ["2208000", "1939200", "1209600", "300000"])
         self.assertEqual((nodes["LittleMin"]["DefaultIndex"],
                           nodes["BigMin"]["DefaultIndex"]), (3, 3))
         actions = [action for action in config["Actions"]
                    if action["PowerHint"] == "INTERACTION"]
         self.assertCountEqual(actions, [
-            {"PowerHint": "INTERACTION", "Node": "LittleMin", "Duration": 160,
+            {"PowerHint": "INTERACTION", "Node": "LittleMin", "Duration": 250,
              "Value": "1248000"},
-            {"PowerHint": "INTERACTION", "Node": "BigMin", "Duration": 160,
+            {"PowerHint": "INTERACTION", "Node": "BigMin", "Duration": 250,
              "Value": "1209600"},
-            {"PowerHint": "INTERACTION", "Node": "SchedTuneBoost", "Duration": 160,
-             "Value": "10"},
+            {"PowerHint": "INTERACTION", "Node": "SchedTuneBoost", "Duration": 250,
+             "Value": "15"},
+        ])
+        display = [action for action in config["Actions"]
+                   if action["PowerHint"] == "DISPLAY_UPDATE_IMMINENT"]
+        self.assertEqual(display, [
+            {"PowerHint": "DISPLAY_UPDATE_IMMINENT", "Node": "SchedTuneBoost",
+             "Duration": 60, "Value": "10"},
         ])
         launch = [action for action in config["Actions"]
                   if action["PowerHint"] == "LAUNCH"]
@@ -298,8 +314,8 @@ class DevicePatches(unittest.TestCase):
         self.assertTrue(all(action["Duration"] == 600 for action in launch))
 
     def test_kernel_release_28(self):
-        release = "4.14.357-revanta.2026.12.29"
-        suffix = "-revanta.2026.12.29"
+        release = "4.14.357-revanta.2026.12.30"
+        suffix = "-revanta.2026.12.30"
         legacy = "2026.12.27"
         expected = {
             "configs/kernel/BoardConfigKernel.mk": [f"J706F_KERNEL_SUFFIX := {suffix}"],
@@ -308,12 +324,12 @@ class DevicePatches(unittest.TestCase):
             "tests/test_d5_kernel.py": [f"4.14.357{suffix}", f'LOCALVERSION": "{suffix}"'],
             "tests/test_d5_boot.py": [f"Linux version {release}"],
             "tests/test_d5_vintf.py": [f'RELEASE = "{release}"'],
-            "README.md": [f"4.14.357.revanta.2026.12.29", release],
+            "README.md": [f"4.14.357.revanta.2026.12.30", release],
         }
         paths = [(TREE / path, tokens) for path, tokens in expected.items()]
         local_readme = TREE.parent / "local_manifests/README.md"
         if local_readme.is_file():
-            paths.append((local_readme, ["4.14.357.revanta.2026.12.29", release]))
+            paths.append((local_readme, ["4.14.357.revanta.2026.12.30", release]))
         for path, tokens in paths:
             text = path.read_text()
             self.assertNotIn(legacy, text, path)

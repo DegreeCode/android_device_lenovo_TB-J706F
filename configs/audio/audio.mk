@@ -30,6 +30,7 @@ PRODUCT_VENDOR_PROPERTIES += vendor.audio.feature.display_port.enable=true
 
 # The ROW DMS service uses SQLite through libdlbdsservice.
 PRODUCT_PACKAGES += libsqlite.vendor
+PRODUCT_PACKAGES += J706FDolby
 
 # MultiHAL 2.1 wraps the stock 2.0 sensors.ssc sub-HAL.
 PRODUCT_PACKAGES += android.hardware.sensors@2.1-service.multihal

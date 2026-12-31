@@ -44,7 +44,8 @@ class BoardRuntime(unittest.TestCase):
         self.assertEqual(sorted(outputs), outputs)
         self.assertEqual(outputs[-1], 255)
         config = ET.parse(folder / 'config.xml')
-        for name in ('enableAutoPowerModes', 'dozeAfterScreenOff', 'supportAudioSourceUnprocessed'):
+        for name in ('enableAutoPowerModes', 'dozeAfterScreenOff', 'supportAudioSourceUnprocessed',
+                     'unplugTurnsOnScreen'):
             self.assertEqual(config.findtext(f"bool[@name='config_{name}']"), 'true')
         for name, value in (('screenBrightnessDoze', 17), ('bluetooth_idle_cur_ma', 3),
                             ('bluetooth_rx_cur_ma', 20), ('bluetooth_tx_cur_ma', 33),
@@ -64,14 +65,14 @@ class BoardRuntime(unittest.TestCase):
             [300000, 576000, 768000, 1017600, 1248000, 1324800, 1497600, 1612800,
              1708800, 1804800],
             [300000, 652800, 806400, 979200, 1094400, 1209600, 1324800, 1555200,
-             1708800, 1843200, 1939200, 2169600, 2208000, 2361600, 2400000],
+             1708800, 1843200, 1939200, 2169600, 2208000],
         )
         for cluster, expected in enumerate(frequencies):
             speeds = array(f'cpu.core_speeds.cluster{cluster}')
             current = array(f'cpu.core_power.cluster{cluster}', float)
             self.assertEqual(speeds, expected)
             self.assertEqual(len(current), len(expected))
-            self.assertEqual((current[0], current[-1]), ((10, 30), (25, 60))[cluster])
+            self.assertEqual((current[0], current[-1]), ((10, 30), (25, 51.72))[cluster])
             for values in (speeds, current):
                 self.assertTrue(all(a < b for a, b in zip(values, values[1:])), values)
 
@@ -79,8 +80,8 @@ class BoardRuntime(unittest.TestCase):
         config = json.loads((POWER / 'powerhint.json').read_text())
         policy = '/sys/devices/system/cpu/cpufreq/policy'
         limits = {
-            'LittleMin': (policy + '0/scaling_min_freq', 576000, 1804800),
-            'BigMin': (policy + '6/scaling_min_freq', 768000, 2208000),
+            'LittleMin': (policy + '0/scaling_min_freq', 300000, 1804800),
+            'BigMin': (policy + '6/scaling_min_freq', 300000, 2208000),
             'SchedTuneBoost': ('/dev/stune/top-app/schedtune.boost', 0, 30),
         }
         self.assertCountEqual([n['Name'] for n in config['Nodes']], [*limits, 'DoubleTapToWake'])
@@ -96,7 +97,7 @@ class BoardRuntime(unittest.TestCase):
             self.assertEqual(node['DefaultIndex'], len(values) - 1)
             if name != 'SchedTuneBoost':
                 self.assertIn(f'    write {path} {floor}', rc)
-        self.assertEqual(nodes['SchedTuneBoost']['Values'], ['30', '20', '10', '0'])
+        self.assertEqual(nodes['SchedTuneBoost']['Values'], ['30', '20', '15', '10', '0'])
         boosts = [a for a in config['Actions'] if a['PowerHint'] != 'DOUBLE_TAP_TO_WAKE']
         self.assertEqual({a['PowerHint'] for a in boosts},
                          {'INTERACTION', 'LAUNCH', 'EXPENSIVE_RENDERING', 'DISPLAY_UPDATE_IMMINENT'})
@@ -160,7 +161,20 @@ class BoardRuntime(unittest.TestCase):
         self.assertEqual(writes['/sys/module/lpm_levels/parameters/sleep_disabled'], '0')
         self.assertNotIn('/sys/devices/system/cpu/cpu0/core_ctl/is_big_cluster', writes)
         self.assertNotIn('/dev/stune/system-background/schedtune.colocate', writes)
-        self.assertNotIn('/proc/sys/vm/watermark_scale_factor', writes)
+        self.assertNotIn('lpm_levels.sleep_disabled=1', (ROOT / 'BoardConfig.mk').read_text())
+        self.assertEqual(writes['/proc/sys/vm/watermark_scale_factor'], '10')
+        for cpu in (0, 6):
+            policy = f'/sys/devices/system/cpu/cpufreq/policy{cpu}/'
+            self.assertEqual(writes[policy + 'schedutil/up_rate_limit_us'], '500')
+            self.assertEqual(writes[policy + 'schedutil/down_rate_limit_us'], '20000')
+        self.assertEqual(writes['/proc/sys/kernel/sched_little_cluster_coloc_fmin_khz'], '576000')
+        boost = '/sys/module/cpu_boost/parameters/'
+        self.assertEqual(writes[boost + 'input_boost_freq'], '0:1248000 6:1209600')
+        self.assertEqual(writes[boost + 'input_boost_ms'], '60')
+        self.assertEqual(writes['/dev/cpuset/foreground/cpus'], '0-7')
+        self.assertEqual(writes['/dev/cpuset/background/cpus'], '0-3')
+        for group in ('top-app', 'foreground', 'rt'):
+            self.assertEqual(writes[f'/dev/stune/{group}/schedtune.prefer_idle'], '1')
         self.assertEqual(writes['/proc/sys/vm/swappiness'], '100')
         self.assertEqual(writes['/sys/block/sda/queue/read_ahead_kb'], '512')
         self.assertEqual(commands.count(['swapon_all', '/vendor/etc/fstab.qcom']), 1)

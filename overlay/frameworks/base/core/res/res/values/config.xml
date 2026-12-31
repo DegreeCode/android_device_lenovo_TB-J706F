@@ -3,6 +3,7 @@
 <resources>
     <bool name="config_allowAllRotations">true</bool>
     <bool name="config_showNavigationBar">true</bool>
+    <bool name="config_unplugTurnsOnScreen">true</bool>
     <bool name="config_supportDoubleTapWake">true</bool>
     <bool name="config_supportAudioSourceUnprocessed">true</bool>
 

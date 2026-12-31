@@ -56,8 +56,6 @@
         <value>1939200</value>
         <value>2169600</value>
         <value>2208000</value>
-        <value>2361600</value>
-        <value>2400000</value>
     </array>
     <array name="cpu.core_power.cluster1">
         <value>25</value>
@@ -73,8 +71,6 @@
         <value>42.43</value>
         <value>48.82</value>
         <value>51.72</value>
-        <value>56.47</value>
-        <value>60</value>
     </array>
 
     <item name="camera.avg">300</item>

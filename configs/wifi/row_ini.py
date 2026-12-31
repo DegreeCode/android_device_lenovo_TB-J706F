@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Strip factory interface address assignments from the pinned ROW WLAN INI."""
+"""Remove factory addresses and tune power saving in the pinned ROW WLAN INI."""
 
 import re
 
@@ -41,3 +41,35 @@ def sanitize(data: bytes) -> bytes:
     if _ADDRESS.search(result):
         raise ValueError("Residual address in ROW WLAN configuration")
     return result
+
+
+def tune_power_save(data: bytes) -> bytes:
+    """Apply the suspend policy only to the verified, sanitized ROW layout."""
+    settings = (
+        b"gEnableModulatedDTIM=3",
+        b"enable_mod_dtim_on_system_suspend=1",
+        b"gEnableWoW=3",
+        b"gActiveModeOffload=1",
+    )
+    keys = {row.partition(b"=")[0] for row in settings}
+    rows = data.splitlines(keepends=True)
+    green = end = None
+    for index, row in enumerate(rows):
+        field = row.partition(b"#")[0].strip()
+        key = field.partition(b"=")[0].strip()
+        if key == b"gEnableGreenAp":
+            if green is not None or field != b"gEnableGreenAp=0":
+                raise ValueError("Unexpected ROW Green AP setting")
+            green = index
+        elif key in keys:
+            raise ValueError("Unexpected ROW power save setting")
+        elif field == b"END":
+            if end is not None:
+                raise ValueError("Duplicate ROW WLAN terminator")
+            end = index
+    if green is None or end is None or green >= end:
+        raise ValueError("Unexpected ROW WLAN power save layout")
+    newline = b"\r\n" if rows[green].endswith(b"\r\n") else b"\n"
+    rows[green] = rows[green].replace(b"gEnableGreenAp=0", b"gEnableGreenAp=1", 1)
+    rows[end:end] = [row + newline for row in settings]
+    return b"".join(rows)

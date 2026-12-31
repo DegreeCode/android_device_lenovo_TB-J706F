@@ -76,6 +76,10 @@ PRODUCT_PACKAGES += \
     vendor_dsp_mountpoint \
     vendor_firmware_mnt_mountpoint
 
+# PersistentDataBlockService uses the ROW FRP partition for OEM unlocking.
+PRODUCT_VENDOR_PROPERTIES += ro.frp.pst=/dev/block/bootdevice/by-name/frp
+PRODUCT_SYSTEM_EXT_PROPERTIES += ro.oem_unlock_supported=1
+
 # CAF display modules provide the composer, mapper and allocator manifests.
 PRODUCT_PACKAGES += \
     android.hardware.graphics.composer@2.4-service \

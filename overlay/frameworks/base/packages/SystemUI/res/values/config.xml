@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- The TMF8801 reports distance in cm. Use hysteresis around the near threshold. -->
+    <string name="proximity_sensor_type" translatable="false">android.sensor.proximity</string>
+    <item name="proximity_sensor_threshold" translatable="false" format="float" type="dimen">5.0</item>
+    <item name="proximity_sensor_threshold_latch" translatable="false" format="float" type="dimen">8.0</item>
+</resources>

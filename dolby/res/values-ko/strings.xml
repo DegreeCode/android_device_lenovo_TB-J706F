@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="dolby_title">Dolby Atmos</string>
+    <string name="dolby_summary">사운드 프로필을 선택하고 음향 효과를 조절합니다</string>
+    <string name="dolby_enable">Dolby Atmos 사용</string>
+    <string name="dolby_profile">사운드 프로필</string>
+    <string-array name="dolby_profiles">
+        <item>다이내믹</item>
+        <item>영화</item>
+        <item>음악</item>
+        <item>사용자 지정</item>
+    </string-array>
+    <string name="dolby_effects">프로필 설정</string>
+    <string name="dolby_bass">저음 강화</string>
+    <string name="dolby_dialogue">대화 음성 강화</string>
+    <string name="dolby_leveler">볼륨 균일화</string>
+    <string name="dolby_speaker">스피커 가상 서라운드</string>
+    <string name="dolby_headphone">헤드폰 가상 서라운드</string>
+    <string name="dolby_reset">프로필 초기화</string>
+    <string name="dolby_reset_message">이 프로필의 설정을 기본값으로 복원하시겠습니까?</string>
+    <string name="dolby_unavailable">Dolby Atmos를 사용할 수 없습니다.</string>
+    <string name="dolby_retry">다시 시도</string>
+</resources>

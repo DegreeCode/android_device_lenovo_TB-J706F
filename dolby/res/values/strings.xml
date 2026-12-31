@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="dolby_title">Dolby Atmos</string>
+    <string name="dolby_summary">Choose a sound profile and adjust audio effects</string>
+    <string name="dolby_enable">Use Dolby Atmos</string>
+    <string name="dolby_profile">Sound profile</string>
+    <string-array name="dolby_profiles">
+        <item>Dynamic</item>
+        <item>Movie</item>
+        <item>Music</item>
+        <item>Custom</item>
+    </string-array>
+    <string name="dolby_effects">Profile settings</string>
+    <string name="dolby_bass">Bass enhancer</string>
+    <string name="dolby_dialogue">Dialogue enhancer</string>
+    <string name="dolby_leveler">Volume leveler</string>
+    <string name="dolby_speaker">Speaker virtualizer</string>
+    <string name="dolby_headphone">Headphone virtualizer</string>
+    <string name="dolby_reset">Reset profile</string>
+    <string name="dolby_reset_message">Restore the default settings for this profile?</string>
+    <string name="dolby_unavailable">Dolby Atmos is unavailable.</string>
+    <string name="dolby_retry">Try again</string>
+</resources>

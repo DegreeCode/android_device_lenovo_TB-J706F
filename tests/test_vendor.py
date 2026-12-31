@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -157,20 +158,30 @@ class VendorTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             extract.verify_output(self.root, pins)
 
-    def test_filter_requires_both_hashes(self):
+    def test_filter_requires_stock_sanitized_and_tuned_hashes(self):
         ini = self.root / extract.WLAN_INI
         ini.parent.mkdir(parents=True)
-        kept = b"# fixture\ngEnableMacAddrSpoof=1\n"
+        header = b"# fixture\ngEnableMacAddrSpoof=1\n"
+        kept = header + b"gEnableGreenAp=0\nEND\n"
+        tuned = (header + b"gEnableGreenAp=1\ngEnableModulatedDTIM=3\n"
+                 b"enable_mod_dtim_on_system_suspend=1\ngEnableWoW=3\n"
+                 b"gActiveModeOffload=1\nEND\n")
         original = kept + b"".join(f"Intf{i}MacAddress=placeholder\n".encode() for i in range(4))
         pins = {extract.WLAN_INI: digest(original)}
         ini.write_bytes(original)
         with patch.object(sys, "path", [str(TREE), *sys.path]):
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "Unexpected filtered"):
                 extract.verify_output(self.root, pins)
             self.assertEqual(ini.read_bytes(), original)
             with patch.object(extract, "WLAN_RESULT", digest(kept)):
-                extract.verify_output(self.root, pins)
-            self.assertEqual(ini.read_bytes(), kept)
+                with self.assertRaisesRegex(ValueError, "Unexpected tuned"):
+                    extract.verify_output(self.root, pins)
+                self.assertEqual(ini.read_bytes(), original)
+                with patch.object(extract, "WLAN_POWER_RESULT", digest(tuned)):
+                    with self.assertRaisesRegex(ValueError, "Unexpected S630601"):
+                        extract.verify_output(self.root, {extract.WLAN_INI: digest(kept)})
+                    extract.verify_output(self.root, pins)
+            self.assertEqual(ini.read_bytes(), tuned)
 
     def assert_row_pins(self, paths, expected):
         # Fingerprint the sorted S630601 sha256sum records, including paths.
@@ -356,9 +367,27 @@ class VendorTest(unittest.TestCase):
         self.assertIn("soong_config_set_bool,libion,legacy_impl,true", (TREE / "device.mk").read_text())
         self.assertIn("include device/lineage/sepolicy/libion/sepolicy.mk",
                       (TREE / "BoardConfig.mk").read_text())
-        self.assertFalse(any(r[0].startswith("/dev/block") for r in rows))
         mac = (TREE / "configs/wifi/Android.bp").read_text()
         self.assertIn('symlink_target: "/mnt/vendor/persist/wlan_mac.bin"', mac)
+
+    def test_oem_unlock_frp_partition(self):
+        script = f"""include {TREE}/device.mk
+all:
+\t@echo $(filter ro.frp.pst=% ro.oem_unlock_supported=%,$(PRODUCT_VENDOR_PROPERTIES))
+\t@echo $(filter ro.frp.pst=% ro.oem_unlock_supported=%,$(PRODUCT_SYSTEM_EXT_PROPERTIES))
+"""
+        props = subprocess.run(["make", "-rR", "--no-print-directory", "-f", "-"],
+                               input=script, capture_output=True, text=True, check=True).stdout
+        self.assertEqual(props.splitlines(), ["ro.frp.pst=/dev/block/bootdevice/by-name/frp",
+                                             "ro.oem_unlock_supported=1"])
+        ufs = "/dev/block/platform/soc/1d84000.ufshc"
+        root = TREE / "rootdir/etc"
+        self.assertIn(["symlink", ufs, "/dev/block/bootdevice"],
+                      [line.split() for line in (root / "init.qcom.rc").read_text().splitlines()])
+        # No other block device may receive a device-specific permission override.
+        rows = [line.partition("#")[0].split() for line in (root / "ueventd.rc").read_text().splitlines()]
+        self.assertEqual([row for row in rows if row and row[0].startswith("/dev/block")],
+                         [[ufs + "/by-name/frp", "0660", "system", "system"]])
 
 
 if __name__ == "__main__":
