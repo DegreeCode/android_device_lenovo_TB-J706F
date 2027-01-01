@@ -28,15 +28,15 @@ relock with modified images installed. Expect data loss on relocking.
 Use the paired revisions from
 [J706F.xml](https://github.com/DegreeCode/android_local_manifests_TB-J706F/blob/next/J706F.xml).
 The device tree lives at `device/lenovo/J706F`. The kernel source at
-`kernel/lenovo/sm6150` is Revanta `4.14.357.revanta.2026.12.31`.
+`kernel/lenovo/sm6150` targets Revanta `4.14.357.revanta.2026.12.32`.
 The ROM uses the release string
-`4.14.357-revanta.2026.12.31` for checkvintf and adds XZ decompression
+`4.14.357-revanta.2026.12.32` for checkvintf and adds XZ decompression
 for the ROW boot and recovery ramdisks. Keep `CONFIG_PSTORE_PMSG=y`
 alongside production ramoops for persistent userspace logs.
 Use a clean output directory when changing kernel profiles. Build all
 44 signed modules with this kernel. Modules from stock ROW, ZUI or the standalone release are incompatible.
 
-Install the [kernel build prerequisites](https://github.com/DegreeCode/android_kernel_lenovo_TB-J706F/blob/4.14.357.revanta.2026.12.31/scripts/tb-j706f/PHASE4.md)
+Install the [kernel build prerequisites](https://github.com/DegreeCode/android_kernel_lenovo_TB-J706F/blob/next/scripts/tb-j706f/PHASE4.md)
 including `libdeflate-gzip` and dtc 1.7.2. The packaging rule uses
 the kernel tree's Phase 4 compressor when the standard gzip stream
 exceeds the 16,744,448 bytes available before the ramdisk. Both boot
@@ -185,17 +185,34 @@ with the interaction policy. Trace the CPU frequency limits after a single
 swipe as well as during a continuous scroll. A physical touch also uses the
 kernel's separate 60 ms boost.
 
+The schedutil governor uses a `down_rate_limit_us` of 8000 µs on the
+Little cluster (`policy0`) and 10000 µs on the Gold cluster (`policy6`).
+Both clusters keep `up_rate_limit_us` at 500 µs.
+
 The matching Lineage power HAL patch requests `INTERACTION_PLACEMENT` for
 interactions longer than the 240 ms initial boost. The two hints start
 together. The higher-priority interaction keeps the initial 1,248 MHz
-and 1,209.6 MHz limits. When it expires, the remaining hint holds the
-efficiency cluster at a minimum of 768 MHz for composition and the
-performance cluster at a minimum of 806.4 MHz for rendering. It keeps
-the top-app schedtune boost at 1. The total window is capped at 720 ms
+and 1,209.6 MHz limits. When it expires, the efficiency cluster's minimum
+can return to 300 MHz because `INTERACTION_PLACEMENT` leaves `LittleMin`
+untouched. It holds the performance cluster minimum at 806.4 MHz and the
+top-app schedtune boost at 1. The total window is capped at 720 ms
 from the request, including the initial boost. Check that a tap has no
 extended window and that an isolated fling returns to 300 MHz minimum
 and zero boost. Check thermal limits, UI and RenderThread deadlines,
 SurfaceFlinger CPU time and display latency in the same trace.
+
+The .32 kernel recognizes the big-cluster minima in `powerhint.json`.
+With enough work in the previous WALT window it can request 1,555.2 MHz
+while the minimum is 1,209.6 MHz or 1,209.6 MHz while it is 806.4 MHz.
+These are governor requests. Neither adds a new minimum or extends a hint.
+The load signal covers colocated tasks and can include non-rendering work.
+Keep the top-app colocation setting and both minima in sync with the kernel.
+Capture `power/cpu_frequency`, `power/cpu_frequency_limits` and scheduling
+events to compare light and heavy frames and the return to idle.
+
+For the Adreno 618, collect `kgsl/kgsl_pwrstats`, `kgsl/kgsl_pwrlevel`
+and `power/gpu_frequency`. Check screen-off power separately
+from sustained scrolling, including the ADB multicast lock state.
 
 For standby baselines, measure with the screen off and wireless debugging
 off. If the host needs to remain connected, start a fresh ADB server with
@@ -227,9 +244,12 @@ The J706F configuration allows UBWC for eligible GPU client targets and
 enables HWC skip-validate and SurfaceFlinger composition prediction.
 It retains the CAF framebuffer queue depth of three. Explicit UBWC video
 formats still follow the mapper's format rules.
-At 60 Hz the steady SurfaceFlinger latch moves from 1 ms to 3 ms after
-vsync. The app wake phase and early transaction and GPU phases remain at
-1 ms. Check both app deadlines and compositor misses when retesting.
+At 60 Hz, the normal SurfaceFlinger phase is 4 ms after vsync. The app
+wakes at 1 ms in every mode. This gives the producer about 19.67 ms and
+SurfaceFlinger 12.67 ms. Early transactions and GPU composition keep the
+1 ms phase for both, reserving about 15.67 ms for SurfaceFlinger. The
+combined presentation target stays at 32.33 ms. Check app deadlines,
+HWC submission and compositor misses together when retesting.
 
 Rerun the integration step even on a previously patched checkout.
 Rebuild both system and vendor, including `hwcomposer.qcom`. Changing
@@ -312,7 +332,7 @@ changes. Use a new directory for each report.
 ref="$PWD/out/j706f-reference"
 (
     export TOOLCHAIN_ROOT="$PWD/prebuilts/revanta/tools"
-    export REVANTA_YEAR=2026 REVANTA_MONTH=12 REVANTA_BUILD=31 RELEASE_SEP=-
+    export REVANTA_YEAR=2026 REVANTA_MONTH=12 REVANTA_BUILD=32 RELEASE_SEP=-
     export A17_STAGE=fcm7 DT_PROFILE=row WLAN_MODE=m AUDIO_MODE=m AMP_MODE=m
     export BOOT_AUDIT=n AUDIO_DIAG=n CFI_PERMISSIVE=n LOCKDEP_TEST=n
     "$kit/build.sh" --a17 "$ref" dtbs

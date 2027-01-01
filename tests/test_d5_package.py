@@ -69,7 +69,9 @@ def synthetic_target():
                                   "debug.sf.predict_hwc_composition_strategy=1\n"
                                   "debug.sf.use_phase_offsets_as_durations=false\n"
                                   "ro.surface_flinger.vsync_event_phase_offset_ns=1000000\n"
-                                  "ro.surface_flinger.vsync_sf_event_phase_offset_ns=3000000\n"
+                                  "ro.surface_flinger.vsync_sf_event_phase_offset_ns=4000000\n"
+                                  "debug.sf.early_app_phase_offset_ns=1000000\n"
+                                  "debug.sf.early_gl_app_phase_offset_ns=1000000\n"
                                   "debug.sf.early_phase_offset_ns=1000000\n"
                                   "debug.sf.early_gl_phase_offset_ns=1000000\n")
     for p in pkg.CAPACITY:
@@ -267,7 +269,7 @@ class PackageTest(unittest.TestCase):
         for partition, props in pkg.DISPLAY_PROPERTIES.items():
             path = "SYSTEM/build.prop" if partition == "SYSTEM" else "VENDOR/etc/build.prop"
             for key, value in props.items():
-                stale = {"0": "1", "3": "2", "false": "true", "3000000": "1000000"}.get(value, "0")
+                stale = {"0": "1", "3": "2", "false": "true", "4000000": "3000000"}.get(value, "0")
                 for replacement in ("", f"{key}={stale}"):
                     with self.subTest(key=key, replacement=replacement), patch.dict(
                             self.data, {path: self.data[path].replace(f"{key}={value}", replacement)}):
@@ -292,12 +294,14 @@ class PackageTest(unittest.TestCase):
         props = pkg.DISPLAY_PROPERTIES["SYSTEM"]
         self.assertEqual(props["debug.sf.use_phase_offsets_as_durations"], "false")
         period = 1_000_000_000 // 60
-        app = int(props["ro.surface_flinger.vsync_event_phase_offset_ns"])
-        for key, extra in (("ro.surface_flinger.vsync_sf_event_phase_offset_ns", 2_000_000),
-                           ("debug.sf.early_phase_offset_ns", 0),
-                           ("debug.sf.early_gl_phase_offset_ns", 0)):
-            with self.subTest(phase=key):
-                sf = int(props[key])
+        for app_key, sf_key, extra in (
+                ("ro.surface_flinger.vsync_event_phase_offset_ns",
+                 "ro.surface_flinger.vsync_sf_event_phase_offset_ns", 3_000_000),
+                ("debug.sf.early_app_phase_offset_ns", "debug.sf.early_phase_offset_ns", 0),
+                ("debug.sf.early_gl_app_phase_offset_ns", "debug.sf.early_gl_phase_offset_ns", 0)):
+            with self.subTest(phase=sf_key):
+                app, sf = int(props[app_key]), int(props[sf_key])
+                self.assertEqual(app, 1_000_000)
                 self.assertLessEqual(app, sf)  # Avoid wrapping to another refresh period.
                 app_time = period + sf - app
                 sf_time = period - sf

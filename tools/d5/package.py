@@ -206,7 +206,9 @@ DISPLAY_PROPERTIES = {
                "debug.sf.predict_hwc_composition_strategy": "1",
                "debug.sf.use_phase_offsets_as_durations": "false",
                "ro.surface_flinger.vsync_event_phase_offset_ns": "1000000",
-               "ro.surface_flinger.vsync_sf_event_phase_offset_ns": "3000000",
+               "ro.surface_flinger.vsync_sf_event_phase_offset_ns": "4000000",
+               "debug.sf.early_app_phase_offset_ns": "1000000",
+               "debug.sf.early_gl_app_phase_offset_ns": "1000000",
                "debug.sf.early_phase_offset_ns": "1000000",
                "debug.sf.early_gl_phase_offset_ns": "1000000"},
 }

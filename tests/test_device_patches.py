@@ -287,11 +287,11 @@ class DevicePatches(unittest.TestCase):
         config = json.loads((TREE / "configs/power/powerhint.json").read_text())
         nodes = {node["Name"]: node for node in config["Nodes"]}
         self.assertEqual(nodes["LittleMin"]["Values"],
-                         ["1804800", "1708800", "1248000", "768000", "300000"])
+                         ["1804800", "1708800", "1248000", "300000"])
         self.assertEqual(nodes["BigMin"]["Values"],
                          ["2208000", "1939200", "1209600", "806400", "300000"])
         self.assertEqual((nodes["LittleMin"]["DefaultIndex"],
-                          nodes["BigMin"]["DefaultIndex"]), (4, 4))
+                          nodes["BigMin"]["DefaultIndex"]), (3, 4))
         actions = [action for action in config["Actions"]
                    if action["PowerHint"] == "INTERACTION"]
         self.assertCountEqual(actions, [
@@ -316,7 +316,8 @@ class DevicePatches(unittest.TestCase):
     def test_fling_placement_has_lowest_active_priority(self):
         config = json.loads((TREE / "configs/power/powerhint.json").read_text())
         placement = [a for a in config["Actions"] if a["PowerHint"] == "INTERACTION_PLACEMENT"]
-        expected = {"LittleMin": "768000", "BigMin": "806400", "SchedTuneBoost": "1"}
+        self.assertNotIn("LittleMin", [a["Node"] for a in placement])
+        expected = {"BigMin": "806400", "SchedTuneBoost": "1"}
         self.assertCountEqual(placement, [
             {"PowerHint": "INTERACTION_PLACEMENT", "Node": name, "Duration": 720, "Value": value}
             for name, value in expected.items()
@@ -355,7 +356,7 @@ class DevicePatches(unittest.TestCase):
                         1555200)
 
     def test_kernel_release_consistency(self):
-        version = "2026.12.31"
+        version = "2026.12.32"
         suffix = f"-revanta.{version}"
         release = f"4.14.357{suffix}"
         standalone = f"4.14.357.revanta.{version}"
@@ -366,7 +367,7 @@ class DevicePatches(unittest.TestCase):
             "tests/test_d5_kernel.py": [f"4.14.357{suffix}", f'LOCALVERSION": "{suffix}"'],
             "tests/test_d5_boot.py": [f"Linux version {release}"],
             "tests/test_d5_vintf.py": [f'RELEASE = "{release}"'],
-            "README.md": [standalone, release, "REVANTA_BUILD=31 RELEASE_SEP=-"],
+            "README.md": [standalone, release, "REVANTA_BUILD=32 RELEASE_SEP=-"],
         }
         paths = [(TREE / path, tokens) for path, tokens in expected.items()]
         local_readme = TREE.parent / "local_manifests/README.md"
@@ -374,7 +375,7 @@ class DevicePatches(unittest.TestCase):
             paths.append((local_readme, [standalone, release]))
         for path, tokens in paths:
             text = path.read_text()
-            self.assertNotIn("revanta.2026.12.30", text, path)
+            self.assertNotIn("revanta.2026.12.31", text, path)
             for token in tokens:
                 self.assertIn(token, text, path)
 

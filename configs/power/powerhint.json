@@ -3,8 +3,8 @@
     {
       "Name": "LittleMin",
       "Paths": ["/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq"],
-      "Values": ["1804800", "1708800", "1248000", "768000", "300000"],
-      "DefaultIndex": 4
+      "Values": ["1804800", "1708800", "1248000", "300000"],
+      "DefaultIndex": 3
     },
     {
       "Name": "BigMin",
@@ -31,7 +31,6 @@
     {"PowerHint": "INTERACTION", "Node": "LittleMin", "Duration": 120, "Value": "1248000"},
     {"PowerHint": "INTERACTION", "Node": "BigMin", "Duration": 120, "Value": "1209600"},
     {"PowerHint": "INTERACTION", "Node": "SchedTuneBoost", "Duration": 150, "Value": "15"},
-    {"PowerHint": "INTERACTION_PLACEMENT", "Node": "LittleMin", "Duration": 720, "Value": "768000"},
     {"PowerHint": "INTERACTION_PLACEMENT", "Node": "BigMin", "Duration": 720, "Value": "806400"},
     {"PowerHint": "INTERACTION_PLACEMENT", "Node": "SchedTuneBoost", "Duration": 720, "Value": "1"},
     {"PowerHint": "LAUNCH", "Node": "LittleMin", "Duration": 600, "Value": "1804800"},

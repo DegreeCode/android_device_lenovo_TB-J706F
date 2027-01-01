@@ -165,10 +165,10 @@ class BoardRuntime(unittest.TestCase):
         self.assertNotIn('/dev/stune/system-background/schedtune.colocate', writes)
         self.assertNotIn('lpm_levels.sleep_disabled=1', (ROOT / 'BoardConfig.mk').read_text())
         self.assertEqual(writes['/proc/sys/vm/watermark_scale_factor'], '30')
-        for cpu in (0, 6):
+        for cpu, down_limit in ((0, '8000'), (6, '10000')):
             policy = f'/sys/devices/system/cpu/cpufreq/policy{cpu}/'
             self.assertEqual(writes[policy + 'schedutil/up_rate_limit_us'], '500')
-            self.assertEqual(writes[policy + 'schedutil/down_rate_limit_us'], '20000')
+            self.assertEqual(writes[policy + 'schedutil/down_rate_limit_us'], down_limit)
         self.assertEqual(writes['/proc/sys/kernel/sched_little_cluster_coloc_fmin_khz'], '576000')
         boost = '/sys/module/cpu_boost/parameters/'
         self.assertEqual(writes[boost + 'input_boost_freq'], '0:1248000 6:1555200')
@@ -217,10 +217,12 @@ class BoardRuntime(unittest.TestCase):
         for suffix, size in (('2g', 2147483648), ('4g', 4294967296), ('6g', 6442450944),
                              ('12g', 12884901888)):
             path = POWER / f'fstab.j706f.zram_{suffix}'
-            rows = [line.split() for line in path.read_text().splitlines()
+            fstab = path.read_text()
+            self.assertNotIn('max_comp_streams', fstab, path.name)
+            rows = [line.split() for line in fstab.splitlines()
                     if line.partition('#')[0].strip()]
             self.assertEqual(rows, [['/dev/block/zram0', 'none', 'swap', 'defaults',
-                                     f'zramsize={size},max_comp_streams=8']])
+                                     f'zramsize={size}']])
             source = f'$(LOCAL_PATH)/configs/power/{path.name}'
             target = f'$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/{path.name}'
             self.assertEqual((ROOT / 'device.mk').read_text().split().count(f'{source}:{target}'), 1)
