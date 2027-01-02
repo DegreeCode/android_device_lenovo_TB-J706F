@@ -399,6 +399,16 @@ extern "C" ssize_t __wrap_write(int fd, const void* data, size_t size) {
                   if line.startswith(f'allow {domain} ') and 'write' in line]
         self.assertEqual(writes, [f'allow {domain} vendor_j706f_sysfs_charging:file {{ open read write }};'])
 
+    def test_radio_delta_is_manual_only(self):
+        rc = (BOARD / 'init.j706f.board.rc').read_text()
+        service = 'vendor.j706f-radio-delta'
+        stanza = rc.split(
+            f'service {service} /vendor/bin/j706f-radio-stage --measure\n')[1].split('\n\n')[0]
+        self.assertIn('disabled', stanza.split())
+        self.assertIn('oneshot', stanza.split())
+        commands = [line.split() for line in rc.splitlines() if line.strip() and not line.lstrip().startswith('#')]
+        self.assertFalse(any(row[:2] in (['start', service], ['enable', service]) for row in commands))
+
     def test_delta_counts_and_boundaries(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
