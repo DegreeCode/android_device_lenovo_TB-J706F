@@ -58,7 +58,6 @@ on boot
     # Give kswapd headroom for a 2560x1600 RGBA buffer before direct reclaim.
     write /proc/sys/vm/watermark_scale_factor 30
     write /proc/sys/vm/swappiness 100
-    write /sys/block/sda/queue/read_ahead_kb 512
 
     # ROW bandwidth zones are in MB/s. Select the governor before its tunables.
     write /sys/class/devfreq/soc:qcom,cpu-cpu-llcc-bw/governor bw_hwmon

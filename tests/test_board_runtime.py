@@ -178,7 +178,7 @@ class BoardRuntime(unittest.TestCase):
         for group in ('top-app', 'foreground', 'rt'):
             self.assertEqual(writes[f'/dev/stune/{group}/schedtune.prefer_idle'], '1')
         self.assertEqual(writes['/proc/sys/vm/swappiness'], '100')
-        self.assertEqual(writes['/sys/block/sda/queue/read_ahead_kb'], '512')
+        self.assertNotIn('/sys/block/sda/queue/read_ahead_kb', writes)
         mounts = (ROOT / 'rootdir/etc/fstab.qcom').read_text().splitlines()
         self.assertIn(['/dev/block/zram0', 'none', 'swap', 'defaults', 'zramsize=50%'],
                       [line.split() for line in mounts])
