@@ -65,7 +65,12 @@ def synthetic_target():
     data["VENDOR/etc/vintf/manifest/vendor.lineage.health-service.default.xml"] = b"<manifest/>"
     data["VENDOR/etc/build.prop"] += ("vendor.gralloc.disable_ubwc=0\n"
                                       "vendor.display.disable_skip_validate=0\n")
-    data["SYSTEM/build.prop"] += ("ro.surface_flinger.max_frame_buffer_acquired_buffers=3\n"
+    data["SYSTEM/build.prop"] += ("ro.surface_flinger.has_wide_color_display=true\n"
+                                  "ro.surface_flinger.has_HDR_display=true\n"
+                                  "ro.surface_flinger.use_color_management=true\n"
+                                  "ro.surface_flinger.wcg_composition_dataspace=143261696\n"
+                                  "ro.surface_flinger.protected_contents=true\n"
+                                  "ro.surface_flinger.max_frame_buffer_acquired_buffers=3\n"
                                   "debug.sf.predict_hwc_composition_strategy=1\n"
                                   "debug.sf.use_phase_offsets_as_durations=false\n"
                                   "ro.surface_flinger.vsync_event_phase_offset_ns=1000000\n"
@@ -269,24 +274,34 @@ class PackageTest(unittest.TestCase):
         for partition, props in pkg.DISPLAY_PROPERTIES.items():
             path = "SYSTEM/build.prop" if partition == "SYSTEM" else "VENDOR/etc/build.prop"
             for key, value in props.items():
-                stale = {"0": "1", "3": "2", "false": "true", "4000000": "3000000"}.get(value, "0")
+                stale = {"0": "1", "1": "0", "3": "2", "false": "true", "true": "false",
+                         "143261696": "0", "1000000": "0", "4000000": "3000000"}[value]
                 for replacement in ("", f"{key}={stale}"):
                     with self.subTest(key=key, replacement=replacement), patch.dict(
                             self.data, {path: self.data[path].replace(f"{key}={value}", replacement)}):
                         with self.assertRaisesRegex(pkg.InvalidPackage, "display properties"):
                             self.inspect()
-        self.data["PRODUCT/etc/build.prop"] += "vendor.gralloc.disable_ubwc=1\n"
-        with self.assertRaisesRegex(pkg.InvalidPackage, "PRODUCT display properties"):
-            self.inspect()
+        for override in ("vendor.gralloc.disable_ubwc=1",
+                         "ro.surface_flinger.protected_contents=0"):
+            with self.subTest(override=override), patch.dict(
+                    self.data, {"PRODUCT/etc/build.prop":
+                                self.data["PRODUCT/etc/build.prop"] + override + "\n"}):
+                with self.assertRaisesRegex(pkg.InvalidPackage, "PRODUCT display properties"):
+                    self.inspect()
 
     def test_display_properties_match_product(self):
         product = (TREE / "device.mk").read_text().replace(chr(92) + "\n", " ")
         for partition, expected in pkg.DISPLAY_PROPERTIES.items():
             assignments = [line.split("+=", 1)[1].split() for line in product.splitlines()
                            if line.startswith(f"PRODUCT_{partition}_PROPERTIES +=")]
+            props = [prop for row in assignments for prop in row]
             for name, value in expected.items():
-                matches = [prop for row in assignments for prop in row if prop.startswith(name + "=")]
+                matches = [prop for prop in props if prop.startswith(name + "=")]
                 self.assertEqual(matches, [f"{name}={value}"])
+            if partition == "SYSTEM":
+                sf_keys = {prop.split("=", 1)[0] for prop in props
+                           if prop.startswith(("ro.surface_flinger.", "debug.sf."))}
+                self.assertEqual(sf_keys, set(expected))
 
     def test_60hz_app_and_compositor_budgets(self):
         # Android 17 PhaseOffsets moves the app deadline with the SF phase.
