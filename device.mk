@@ -107,8 +107,8 @@ PRODUCT_VENDOR_PROPERTIES += \
     vendor.display.disable_skip_validate=0
 
 # Follow the SM8150 CAF framebuffer queue depth and composition policy.
-# At 60 Hz allow 2 ms more for app rendering before the normal SF latch.
-# Keep the app wakeup and the early transaction/GPU phases at 1 ms.
+# At 60 Hz give the producer 3 ms beyond one period for the normal latch.
+# Keep early transactions and GPU composition at the earlier 1 ms phase.
 PRODUCT_SYSTEM_PROPERTIES += \
     ro.surface_flinger.has_wide_color_display=true \
     ro.surface_flinger.has_HDR_display=true \
@@ -119,20 +119,11 @@ PRODUCT_SYSTEM_PROPERTIES += \
     debug.sf.predict_hwc_composition_strategy=1 \
     debug.sf.use_phase_offsets_as_durations=false \
     ro.surface_flinger.vsync_event_phase_offset_ns=1000000 \
-    ro.surface_flinger.vsync_sf_event_phase_offset_ns=3000000 \
+    ro.surface_flinger.vsync_sf_event_phase_offset_ns=4000000 \
+    debug.sf.early_app_phase_offset_ns=1000000 \
+    debug.sf.early_gl_app_phase_offset_ns=1000000 \
     debug.sf.early_phase_offset_ns=1000000 \
-    debug.sf.early_gl_phase_offset_ns=1000000 \
-    ro.hwui.texture_cache_size=72 \
-    ro.hwui.layer_cache_size=48 \
-    ro.hwui.r_buffer_cache_size=8 \
-    ro.hwui.path_cache_size=32 \
-    ro.hwui.gradient_cache_size=1 \
-    ro.hwui.drop_shadow_cache_size=6 \
-    ro.hwui.texture_cache_flushrate=0.4 \
-    ro.hwui.text_small_cache_width=1024 \
-    ro.hwui.text_small_cache_height=1024 \
-    ro.hwui.text_large_cache_width=2048 \
-    ro.hwui.text_large_cache_height=1024
+    debug.sf.early_gl_phase_offset_ns=1000000
 
 $(call inherit-product, hardware/qcom-caf/common/common.mk)
 # Select the SG path used by the ROW recovery. Retain CAF's AIDL HAL and

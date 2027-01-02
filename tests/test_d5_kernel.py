@@ -69,7 +69,7 @@ class D5KernelTest(unittest.TestCase):
         result = subprocess.run(["make", "--no-print-directory", "-rR", "-f", "-"],
                                 cwd=self.root, input=fixture, capture_output=True, text=True, check=True)
         args = result.stdout.splitlines()
-        self.assertEqual(args.pop(0), "4.14.357-revanta.2026.12.31")
+        self.assertEqual(args.pop(0), "4.14.357-revanta.2026.12.32")
         split = args.index("HEADERS_INSTALL")
         values = dict(item.split("=", 1) for item in args[:split])
         headers = dict(item.split("=", 1) for item in args[split + 1:])
@@ -77,7 +77,7 @@ class D5KernelTest(unittest.TestCase):
             self.assertEqual(headers[key], values[key])
         values.update(headers)
         for key, value in {"LLVM_IAS": "1", "AR": "llvm-ar", "NM": "llvm-nm", "LD": "ld.lld",
-                           "CLANG_TRIPLE": "aarch64-linux-gnu-", "LOCALVERSION": "-revanta.2026.12.31",
+                           "CLANG_TRIPLE": "aarch64-linux-gnu-", "LOCALVERSION": "-revanta.2026.12.32",
                            "KBUILD_BUILD_USER": "builder", "KBUILD_BUILD_HOST": "j706f.local",
                            "BUILD_NUMBER": "", "DTC_EXT": "", "DTC_FLAGS": "-@ -H epapr"}.items():
             self.assertEqual(values[key], value)
@@ -191,6 +191,7 @@ class D5KernelTest(unittest.TestCase):
                      EROFS_FS EROFS_FS_ZIP EROFS_FS_XATTR EROFS_FS_SECURITY EROFS_FS_POSIX_ACL
                      EROFS_FS_PCPU_KTHREAD EROFS_FS_PCPU_KTHREAD_HIPRI CRYPTO_LZ4 CRYPTO_ZSTD
                      CRYPTO_CHACHA20POLY1305 RD_LZ4 HIDRAW HID_PLAYSTATION PLAYSTATION_FF SONY_FF TB_J706F_GPU_MEM
+                     TB_J706F_RENDER_WALT
                      NET_ACT_BPF NET_CLS_MATCHALL NET_ACT_POLICE NET_SCH_TBF XFRM_MIGRATE""".split()
         mode = "m"
         parts = ["CONFIG_" + key + "=y\n" for key in options]
@@ -221,7 +222,8 @@ class D5KernelTest(unittest.TestCase):
         ref.write_text(original)
         for key in ("USERFAULTFD", "CFI_CLANG", "SHADOW_CALL_STACK", "AS_IS_LLVM", "KFENCE",
                     "CC_STACKPROTECTOR_STRONG", "MODULE_SIG_FORCE", "PSTORE_PMSG", "TB_J706F_RAMOOPS",
-                    "USERFAULTFD_MOVE", "F2FS_FS_ZSTD", "EROFS_FS_ZIP_ZSTD", "WIREGUARD"):
+                    "USERFAULTFD_MOVE", "F2FS_FS_ZSTD", "EROFS_FS_ZIP_ZSTD", "WIREGUARD",
+                    "TB_J706F_RENDER_WALT"):
             built.write_text(text.replace(f"CONFIG_{key}=y\n", ""))
             with self.assertRaisesRegex(ValueError, key):
                 config.verify(self.root, ref, mode, True)

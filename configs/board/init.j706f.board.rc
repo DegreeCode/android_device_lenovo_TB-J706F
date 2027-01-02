@@ -82,15 +82,13 @@ on property:sys.shutdown.requested=*
 on property:sys.boot_completed=1
     start vendor.j706f-speaker
 
-# Four read-only snapshots at boot completion and after 30, 120 and 300 s.
+# Manual diagnostics: four read-only snapshots at 0, 30, 120 and 300 s.
+# Never start automatically at boot completion.
 service vendor.j706f-radio-delta /vendor/bin/j706f-radio-stage --measure
     user root
     capabilities
     disabled
     oneshot
-
-on property:sys.boot_completed=1 && property:vendor.j706f.radio.staged=1
-    start vendor.j706f-radio-delta
 
 # The SMB5 switch is root-owned. The daemon needs no capabilities.
 service vendor.j706f-battery-protect /vendor/bin/j706f-battery-protect

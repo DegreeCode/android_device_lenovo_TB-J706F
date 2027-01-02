@@ -202,11 +202,18 @@ def exact(items, expected, message):
 
 DISPLAY_PROPERTIES = {
     "VENDOR": {"vendor.gralloc.disable_ubwc": "0", "vendor.display.disable_skip_validate": "0"},
-    "SYSTEM": {"ro.surface_flinger.max_frame_buffer_acquired_buffers": "3",
+    "SYSTEM": {"ro.surface_flinger.has_wide_color_display": "true",
+               "ro.surface_flinger.has_HDR_display": "true",
+               "ro.surface_flinger.use_color_management": "true",
+               "ro.surface_flinger.wcg_composition_dataspace": "143261696",
+               "ro.surface_flinger.protected_contents": "true",
+               "ro.surface_flinger.max_frame_buffer_acquired_buffers": "3",
                "debug.sf.predict_hwc_composition_strategy": "1",
                "debug.sf.use_phase_offsets_as_durations": "false",
                "ro.surface_flinger.vsync_event_phase_offset_ns": "1000000",
-               "ro.surface_flinger.vsync_sf_event_phase_offset_ns": "3000000",
+               "ro.surface_flinger.vsync_sf_event_phase_offset_ns": "4000000",
+               "debug.sf.early_app_phase_offset_ns": "1000000",
+               "debug.sf.early_gl_app_phase_offset_ns": "1000000",
                "debug.sf.early_phase_offset_ns": "1000000",
                "debug.sf.early_gl_phase_offset_ns": "1000000"},
 }

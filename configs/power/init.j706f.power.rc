@@ -4,12 +4,12 @@
 on property:init.svc.vendor.power-hal-aidl=running
     write /sys/devices/system/cpu/cpufreq/policy0/scaling_governor schedutil
     write /sys/devices/system/cpu/cpufreq/policy0/schedutil/up_rate_limit_us 500
-    write /sys/devices/system/cpu/cpufreq/policy0/schedutil/down_rate_limit_us 20000
+    write /sys/devices/system/cpu/cpufreq/policy0/schedutil/down_rate_limit_us 8000
     write /sys/devices/system/cpu/cpufreq/policy0/schedutil/hispeed_freq 1209600
     write /sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq 300000
     write /sys/devices/system/cpu/cpufreq/policy6/scaling_governor schedutil
     write /sys/devices/system/cpu/cpufreq/policy6/schedutil/up_rate_limit_us 500
-    write /sys/devices/system/cpu/cpufreq/policy6/schedutil/down_rate_limit_us 20000
+    write /sys/devices/system/cpu/cpufreq/policy6/schedutil/down_rate_limit_us 10000
     write /sys/devices/system/cpu/cpufreq/policy6/schedutil/hispeed_freq 1209600
     write /sys/devices/system/cpu/cpufreq/policy6/schedutil/hispeed_load 85
     write /sys/devices/system/cpu/cpufreq/policy6/scaling_min_freq 300000
@@ -58,7 +58,6 @@ on boot
     # Give kswapd headroom for a 2560x1600 RGBA buffer before direct reclaim.
     write /proc/sys/vm/watermark_scale_factor 30
     write /proc/sys/vm/swappiness 100
-    write /sys/block/sda/queue/read_ahead_kb 512
 
     # ROW bandwidth zones are in MB/s. Select the governor before its tunables.
     write /sys/class/devfreq/soc:qcom,cpu-cpu-llcc-bw/governor bw_hwmon
